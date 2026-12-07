@@ -280,20 +280,34 @@
   .empty-state { text-align: center; color: var(--ink2); padding: 0 20px; font-size: 18px; }
 
   .hero {
-    flex-shrink: 0; background: var(--orange); padding: 18px 16px 55px; border-radius: 0 0 28px 28px;
+    flex-shrink: 0; background: var(--orange); padding: 18px 36px 38px; border-radius: 0 0 28px 28px;
     padding-top: max(18px, env(safe-area-inset-top));
   }
   .body-pad {
     flex: 1; min-height: 0; display: flex; flex-direction: column;
-    /* center + gap fijo (ni space-between ni flex-start): .next-block va pegado a
-       client-block con un espacio fijo entre los dos — no estirado hasta el fondo de
-       .body-pad (eso era space-between: ese hueco del medio se notaba de más una vez que
-       fitBodyPad() achica todo, ver abajo — la proporción de espacio vacío crecía con el
-       achique en vez de quedarse fija). Centrado y no flex-start porque, si sobra alto
-       (poca info del cliente actual, pocos próximos), el sobrante se reparte mitad arriba
-       mitad abajo en vez de caer TODO entre lo último y la action-bar — bastante menos
-       hueco suelto pegado abajo de todo. */
-    justify-content: center; gap: 28px; padding: 40px 16px 12px;
+    /* NO justify-content:center acá — ver fitBodyPad() (JS): el centrado vertical (si
+       sobra alto, repartir el sobrante mitad arriba mitad abajo) lo hace a mano con un
+       margin-top calculado sobre el alto YA ESCALADO de .body-pad-fit. justify-content
+       centra según el alto SIN ESCALAR (transform:scale() no cambia lo que flexbox usa
+       para posicionar) — con un .client-name mucho más grande, ese alto sin escalar
+       puede superar por mucho el espacio disponible, y centrarlo empuja la caja (y
+       por lo tanto el contenido ya achicado, que se pinta desde esa misma esquina
+       superior) bien para arriba — llegando a superponerse con .hero. Padding sólo
+       horizontal (0 36px) y FIJO (nunca se escala): ver .body-pad-fit más abajo, que es
+       el que fitBodyPad() (JS) realmente escala — si el padding horizontal viviera ahí
+       adentro, un scale() < 1 encogería ese margen izquierdo también, corriendo todo el
+       contenido respecto al margen fijo de .hero/.action-bar. Mismo valor que esas dos
+       (ver sus comentarios sobre el margen visual real de los íconos con bleed). */
+    justify-content: flex-start; padding: 0 36px;
+  }
+  .body-pad-fit {
+    display: flex; flex-direction: column;
+    /* gap fijo (ni space-between ni flex-start): .next-block va pegado a client-block con
+       un espacio fijo entre los dos — no estirado hasta el fondo (eso era space-between:
+       ese hueco del medio se notaba de más una vez que fitBodyPad() achica todo, ver
+       abajo — la proporción de espacio vacío crecía con el achique en vez de quedarse
+       fija). */
+    gap: 28px; padding: 40px 0 12px;
     /* Sin scroll a propósito — la pantalla principal como un todo no debe desplazarse, y
        nada adentro (nombre/nota del cliente actual, próximos clientes) se recorta ni
        queda escondido detrás de un scroll que haya que descubrir: si .client-block +
@@ -319,9 +333,19 @@
     width: 36px; height: 36px; border-radius: 50%; background: none; color: #fff;
     font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center;
     border: 3px solid #fff;
+    /* flex-shrink:0 — sin esto, si .counter-bar no entra entera, flexbox le encoge el
+       ANCHO (el único eje que un row flex achica) pero no el alto fijo de 36px, y el
+       círculo queda ovalado (más alto que ancho). Nunca debe dejar de ser un círculo —
+       ver fitCounterBar() (JS), que esconde "entregados" (lo único que SÍ puede ceder
+       espacio) en vez de dejar que esto pase. */
+    flex-shrink: 0;
   }
   .counter-pill.dark { background: #fff; color: var(--orange); border: none; }
-  .counter-label { font-weight: 400; margin-left: 2px; font-size: 15px; }
+  /* white-space:nowrap + flex-shrink:0: igual que .counter-pill, nunca se achica ni
+     envuelve a una segunda línea — fitCounterBar() (JS) lo esconde entero (display:none)
+     en vez de dejarlo comprimirse, así su ancho "natural" (sin cálculos a medias) es lo
+     que decide si entra o no. */
+  .counter-label { font-weight: 400; margin-left: 2px; font-size: 15px; white-space: nowrap; flex-shrink: 0; }
 
   /* nowrap + transform-origin: nunca pasa a una segunda fila — si no entran todos en el
      ancho disponible, fitDeliveryCard() (en JS) los achica a todos juntos con un
@@ -334,18 +358,23 @@
 
   .client-block { flex-shrink: 0; }
   .client-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .client-name { font-size: clamp(22px, 5.5vw, 28px); font-weight: 800; line-height: 1.2; }
+  /* Con la tarjeta "Next Up" activa, lo que va acá (zona + condominio, dos líneas — ver
+     .next-up-title) es mucho más bajo que nombre+dirección normales, así que centrado
+     contra el botón de Waze se ve mejor que pegado arriba (align-items:flex-start, lo de
+     siempre). */
+  .client-head.next-up-active { align-items: center; }
+  .client-name { font-size: clamp(30px, 5.5vw, 48px); font-weight: 800; line-height: 1.2; }
   /* La nota tiene que leerse completa (no truncarla con "…") — por eso envuelve en vez
      de ir en una sola línea; si no entra entera junto con .next-block, fitBodyPad() (ver
      .body-pad) achica toda la pantalla para que entre completa, en vez de truncarla. */
-  .client-row { display: flex; justify-content: flex-start; align-items: flex-start; gap: 18px; margin-top: 8px; min-width: 0; }
+  .client-row { margin-top: 8px; min-width: 0; }
   .waze-pin-btn { border: none; background: none; padding: 0; cursor: pointer; flex-shrink: 0; margin-right: 28px; }
   .waze-pin-btn:disabled { opacity: 0.5; }
-  .client-zona { color: var(--orange-dark); font-weight: 800; font-size: 15px; white-space: nowrap; flex-shrink: 0; }
+  .client-zona { color: var(--orange-dark); font-weight: 800; font-size: 15px; white-space: nowrap; margin-right: 6px; }
   .client-addr { text-align: left; font-size: 15px; min-width: 0; white-space: normal; overflow-wrap: break-word; }
   .addr-link { color: inherit; text-decoration: none; }
   .client-addr .condo { color: var(--ink2); font-weight: 800; }
-  .client-addr .casa { color: var(--ink); font-weight: 500; font-size: 20px; margin-left: 4px; }
+  .client-addr .casa { color: var(--ink); font-weight: 500; font-size: 30px; display: block; margin-top: 2px; }
   .note-pill {
     margin-top: 12px; background: var(--cream); color: var(--ink); padding: 12px 18px;
     border-radius: 999px; font-size: 15px; font-weight: 700; display: flex; gap: 10px; align-items: center;
@@ -385,6 +414,74 @@
   .next-row .parada-skus { margin-top: 0; }
   .next-row .parada-sku { background: var(--cream); color: var(--ink2); font-size: 12px; }
   .next-row .parada-sku.cafe { background: rgba(240,156,83,0.18); color: var(--orange-dark); }
+
+  /* "Next Up": cuando el próximo arranque es el primero (sin entregar todavía) de un
+     grupo de 2+ confirmados en el mismo condominio ese día (ver getNextUpGroup() en JS),
+     esta tarjeta reemplaza a .next-block entera — mismo lugar, hermana de .client-block
+     adentro de .body-pad-fit. Alto FIJO (no depende de cuántos haya adentro: 1 persona o
+     6 ocupan la misma caja), para que entregar a alguien del grupo (y que el casillero
+     correspondiente desaparezca, o el contador +N baje) nunca haga "saltar" el resto del
+     layout de la pantalla principal. */
+  .next-up-block {
+    background: var(--cream); border-radius: 20px; padding: 16px 20px;
+    /* 194px (antes 230px): ya no tiene su propio título adentro (ver render() — el título,
+       zona + condominio, ahora ocupa el lugar de nombre/casa de la entrega actual, arriba
+       en pantalla) — 230px menos esas ~36px (línea del título + el gap que lo separaba de
+       los casilleros) para no dejar un hueco vacío de sobra. */
+    height: 194px; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 12px; flex-shrink: 0;
+    /* min-width:0 en TODA la cadena de acá hasta .name (ver el comentario grande en
+       .next-up-tile): un nombre largo con white-space:nowrap empuja hacia afuera, uno por
+       uno, a cada contenedor flex/grid en el medio que no tenga esto puesto — no alcanza
+       con ponérselo nada más al casillero final, porque .next-up-block y .next-up-grid/
+       .next-up-row TAMBIÉN son ítems de flex (de .body-pad-fit y de .next-up-block
+       respectivamente) con el mismo min-width:auto por default. */
+    min-width: 0;
+  }
+  /* Zona y condominio en líneas separadas (ver render()) — line-height ajustado para que
+     las dos líneas queden pegadas entre sí, no sueltas como párrafos aparte. El
+     condominio es el que de verdad ocupa el lugar visual del nombre del cliente (que ya
+     no se muestra), por eso bastante más grande que la zona. */
+  .next-up-title { font-weight: 800; letter-spacing: 0.2px; line-height: 1.25; }
+  .next-up-zona { font-size: 20px; color: var(--orange-dark); }
+  .next-up-condo { font-size: 36px; color: var(--ink); }
+  /* 1–3 personas: fila de hasta 3 casilleros grandes, llenados de IZQUIERDA A DERECHA
+     (no centrados) — los que sobran quedan como <div> vacíos sin fondo, para que la fila
+     siempre mida lo mismo (3 columnas), tenga 1, 2 o 3 personas adentro. */
+  .next-up-row { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  /* 4+ personas: grilla de 3x2 — mismo motivo, casilleros vacíos de relleno si sobran
+     menos de 6, o un "+N" en el sexto si el grupo tiene más de 6 (ver nextUpHTML en JS). */
+  .next-up-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 10px; }
+  .next-up-tile {
+    height: 100%; background: #fff; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px;
+    /* Último eslabón de la cadena de min-width:0 — ver .next-up-block. Un casillero (ítem
+       de la grilla 1fr de .next-up-grid/.next-up-row) tiene el mismo min-width:auto por
+       default, así que sin esto el nombre largo de ADENTRO (ver .name) lo hacía crecer a
+       él también, y de paso a todos los de arriba en la cadena. */
+    min-width: 0;
+  }
+  .next-up-tile .num { font-weight: 500; color: var(--ink); line-height: 1; }
+  .next-up-row .next-up-tile .num { font-size: 34px; }
+  .next-up-grid .next-up-tile .num { font-size: 22px; }
+  /* Ancho completo del casillero menos 10px de margen a cada lado — así un apellido
+     largo envuelve usando todo el espacio disponible, en vez de quedarse angosto nada
+     más porque el número de arriba es corto. */
+  /* 20px siempre (nunca más chico en .next-up-grid) — el tamaño del nombre no cambia
+     según el casillero; lo que cambia es nombre+apellido en dos líneas (.next-up-row,
+     hay alto de sobra) vs. una sola línea cortada con "…" si no entra (.next-up-grid, ver
+     abajo — casillero mucho más chico). */
+  .next-up-tile .name { margin-top: 5px; width: 100%; min-width: 0; padding: 0 10px; box-sizing: border-box; text-align: center; line-height: 1.15; color: var(--ink2); font-size: 20px; }
+  .next-up-grid .next-up-tile .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Casillero "+N": a propósito SIN fondo propio, para que se note que no es una
+     persona más sino un contador — baja de a uno por cada entrega hecha adentro del
+     grupo (nunca sube, ver getNextUpGroup()). */
+  .next-up-tile.overflow { background: transparent; box-shadow: none; }
+  .next-up-tile.overflow .num { font-weight: 800; color: var(--orange-dark); }
+  /* Mismo espíritu que .next-row.selected: tocar un casillero (ver initNextUpTileGestures
+     en JS) manda los botones de abajo (mensaje/nota/huevo) a esa persona en vez de a la
+     entrega actual — este aro naranja marca cuál está elegida. */
+  .next-up-tile.selected { outline: 3px solid var(--orange-dark); outline-offset: -3px; }
   .next-row.faded:not(.selected) .parada-sku { background: #F2F2F2; color: #C7C7C7; }
   .next-row.faded:not(.selected) .parada-sku.cafe { background: #F2F2F2; color: #D9B99A; }
   /* Botones con assets reales de Figma: el propio SVG trae su círculo/sombra,
@@ -398,7 +495,10 @@
      desplazarse junto con el resto del contenido cuando éste no entra entero. */
   .action-bar {
     display: flex; align-items: center; gap: 16px; flex-shrink: 0;
-    padding: 10px 16px calc(env(safe-area-inset-bottom) + 5px);
+    /* 28px (no 36px): el ícono de estos botones trae su círculo dibujado 8px más adentro
+       del <button> (ver iconMessage/iconPencil — bleed del drop-shadow de Figma), así que
+       el margen VISUAL real queda en 28+8=36px, igual que .hero/.body-pad. */
+    padding: 10px 28px calc(env(safe-area-inset-bottom) + 5px);
   }
   .egg-btn { margin-left: auto; }
   /* Igual que .cube-sheet-handle/.drag-target: el arrastre horizontal propio (ver
@@ -2344,7 +2444,7 @@ function selectStop(id) {
 // Tapping anywhere on the main screen that isn't an interactive element clears the
 // manual selection, same as tapping the selected row again.
 function handleBackgroundTap(e) {
-  if (e.target.closest('button, .next-row, a')) return;
+  if (e.target.closest('button, .next-row, .next-up-tile, a')) return;
   if (activeStopId !== currentStopId) {
     activeStopId = currentStopId;
     render();
@@ -2424,6 +2524,131 @@ function addrHTML(notas) {
 }
 
 // ═══════════════════════════════════════════════
+// Agrupado por condominio ("Next Up")
+// ═══════════════════════════════════════════════
+// Todo esto es best-effort sobre texto libre (notas) — no hay un campo de "condominio"
+// separado en la base de datos. Agrupa por un texto normalizado sacado de notas; casos
+// raros (un número que en realidad es parte del nombre del condo, como "San Nicolas de
+// Bari 2", o apodos muy distintos para el mismo lugar) pueden necesitar un ajuste acá si
+// aparecen en la práctica.
+function normalizeForGroupKey(s) {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+// "Condominio Nasara, Casa 146" / "Nasara Casa 149" / "Nasara 59" → "Nasara" — corta en
+// la última coma si hay (ahí suele ir el detalle puntual de casa/apto), saca prefijos
+// genéricos ("condominio"/"condo"/"urb"/"residencial") y corta en el primer número o
+// palabra de unidad (casa/apto/torre/...) que encuentre, lo que venga primero.
+function extractCondoLabel(notas) {
+  if (!notas) return null;
+  let s = notas.trim();
+  const idx = s.lastIndexOf(',');
+  const hadComma = idx !== -1;
+  if (idx !== -1) s = s.slice(0, idx);
+  s = s.replace(/^condominio\s+/i, '').replace(/^condo\s+/i, '')
+       .replace(/^urb\.?\s+/i, '').replace(/^urbanizaci[oó]n\s+/i, '')
+       .replace(/^residencial\s+/i, '');
+  const m = s.match(/\d|\b(casa|apto|apartamento|torre|piso|edificio|unidad)\b/i);
+  // Sin coma Y sin ningún número/palabra de unidad: no hay evidencia de que esto sea
+  // realmente una dirección (p.ej. notas = "Sin Plastico") — mejor no agrupar que
+  // agrupar por un texto cualquiera que no tiene nada que ver con un condominio.
+  if (!hadComma && !m) return null;
+  if (m) s = s.slice(0, m.index);
+  // \s también en la clase (no sólo al final con .trim()): un corte como "Nasara. Casa"
+  // deja "Nasara. " — el punto queda pegado ANTES del espacio final, así que .trim() solo
+  // no alcanza para sacarlo.
+  s = s.replace(/[\s.,\-#]+$/, '').trim();
+  return s || null;
+}
+
+// Número de casa/apto a mostrar en la tarjetita — el ÚLTIMO número que aparece en las
+// notas (no el primero: en "San Nicolas de Bari 2, Torre 16, Apartamento 1-C" el "2" es
+// parte del nombre del condo, no de la unidad — lo más específico suele venir al
+// final). Si no hay ningún número (p.ej. notas = "Sin Plastico"), no hay nada que mostrar.
+function extractHouseNumber(notas) {
+  if (!notas) return null;
+  const matches = [...notas.matchAll(/\d[\w-]*/g)];
+  return matches.length ? matches[matches.length - 1][0] : null;
+}
+
+// Agrupa los stops de un día (ver buildStops) por condominio — sólo cuenta como grupo
+// real si hay 2 o más confirmados ahí ese día. Devuelve un Map clienteId → { label,
+// members } (members en el mismo orden de ruta que stops).
+function groupStopsByCondo(stops) {
+  const byKey = {};
+  stops.forEach(s => {
+    const label = extractCondoLabel(s.cliente.notas);
+    if (!label) return;
+    const key = normalizeForGroupKey(label);
+    if (!byKey[key]) byKey[key] = { label, members: [] };
+    byKey[key].members.push(s);
+  });
+  const byClienteId = new Map();
+  Object.values(byKey).forEach(group => {
+    if (group.members.length < 2) return; // no es grupo
+    group.members.forEach(s => byClienteId.set(s.cliente.id, group));
+  });
+  return byClienteId;
+}
+
+// Si currentStop pertenece a un grupo de condominio, arma lo que hay que mostrar en la
+// tarjeta "Next Up" — o null si no aplica (no hay grupo para este cliente). SIEMPRE
+// incluye al cliente actual, incluso cuando ya es el ÚLTIMO que queda del grupo (un solo
+// casillero) — sigue siendo parte del mismo grupo hasta que se entregue también; recién
+// ahí currentStop pasa a otro cliente que ya no pertenece a este grupo, y getNextUpGroup
+// devuelve null para esa nueva entrega (vuelve la vista normal). zona/label se usan como
+// título de la tarjeta (ver render()): esa info ya no se muestra arriba, en la entrega
+// actual, para no duplicarla.
+function getNextUpGroup(stops, currentStop) {
+  const groups = groupStopsByCondo(stops);
+  const group = groups.get(currentStop.cliente.id);
+  if (!group) return null;
+  const pendingInGroup = group.members.filter(s => !s.entregado);
+  const others = pendingInGroup.filter(s => s.cliente.id !== currentStop.cliente.id);
+  return { label: group.label, zona: currentStop.cliente.zona || '', display: [currentStop, ...others] };
+}
+
+// Arma el HTML de la tarjeta "Next Up" — el título (zona + condominio) ya NO va acá
+// adentro, ver render(): ocupa el lugar de nombre/casa de la entrega actual, arriba en
+// pantalla, en vez de repetirse también acá (ver el comentario grande ahí). Hasta 3
+// personas: fila de 3 casilleros grandes, llenados de izquierda a derecha (ver
+// .next-up-row). Más de 3: grilla de 3x2, con hasta 6 casilleros — si el grupo tiene más
+// de 6 pendientes, el sexto pasa a ser un "+N" con el resto (ver .next-up-grid/
+// .next-up-tile.overflow).
+function nextUpHTML(nextUp) {
+  // data-client-id + .selected: igual que .next-row, ver initNextUpTileGestures() — tocar
+  // un casillero manda los botones de abajo (mensaje/nota/huevo) a esa persona.
+  const selected = s => s.cliente.id === activeStopId ? ' selected' : '';
+  // ≤3 (.next-up-row): nombre y apellido en dos líneas — hay alto de sobra para eso.
+  const tileRow = s => {
+    const num = extractHouseNumber(s.cliente.notas) || '—';
+    const [first, ...rest] = s.cliente.nombre.split(' ');
+    const last = rest.join(' ');
+    return `<div class="next-up-tile${selected(s)}" data-client-id="${s.cliente.id}"><div class="num">${num}</div><div class="name"><div>${first}</div><div>${last}</div></div></div>`;
+  };
+  // 4+ (.next-up-grid): casillero mucho más chico — una sola línea para el nombre
+  // completo, cortado con "…" si no entra (ver .next-up-grid .next-up-tile .name).
+  const tileGrid = s => {
+    const num = extractHouseNumber(s.cliente.notas) || '—';
+    return `<div class="next-up-tile${selected(s)}" data-client-id="${s.cliente.id}"><div class="num">${num}</div><div class="name">${s.cliente.nombre}</div></div>`;
+  };
+  let cells;
+  if (nextUp.display.length <= 3) {
+    cells = nextUp.display.map(tileRow);
+    while (cells.length < 3) cells.push('<div></div>');
+    return `<div class="next-up-block"><div class="next-up-row">${cells.join('')}</div></div>`;
+  }
+  if (nextUp.display.length <= 6) {
+    cells = nextUp.display.map(tileGrid);
+  } else {
+    cells = nextUp.display.slice(0, 5).map(tileGrid);
+    cells.push(`<div class="next-up-tile overflow"><div class="num">+${nextUp.display.length - 5}</div></div>`);
+  }
+  while (cells.length < 6) cells.push('<div></div>');
+  return `<div class="next-up-block"><div class="next-up-grid">${cells.join('')}</div></div>`;
+}
+
+// ═══════════════════════════════════════════════
 // Main screen render
 // ═══════════════════════════════════════════════
 // .delivery-card (los SKU de la entrega actual, arriba a la izquierda de la tarjeta
@@ -2444,6 +2669,23 @@ function fitDeliveryCard() {
   if (natural > available && available > 0) card.style.transform = `scale(${available / natural})`;
 }
 
+// .counter-pill (los círculos "0"/"70") nunca se achica ni deja de ser círculo (ver
+// flex-shrink:0 en esa clase) — lo único que cede espacio acá es "entregados"
+// (.counter-label), escondiéndose entero en vez de comprimirse o envolver. bar.scrollWidth
+// con todo (pills + label) en su ancho NATURAL (flex-shrink:0 + white-space:nowrap en
+// ambas clases) refleja el ancho real que hace falta, sin mentiras de un achique a medias.
+function fitCounterBar() {
+  const bar = document.querySelector('.counter-bar');
+  const label = bar && bar.querySelector('.counter-label');
+  if (!bar || !label) return;
+  label.style.display = '';
+  const hero = bar.closest('.hero');
+  if (!hero) return;
+  const style = getComputedStyle(hero);
+  const available = hero.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  if (available > 0 && bar.scrollWidth > available) label.style.display = 'none';
+}
+
 // .client-block (nombre/zona/dirección/nota del cliente actual) + .next-block (próximos
 // clientes) nunca se recortan ni esconden detrás de un scroll — si juntos no entran en lo
 // que queda de pantalla, TODO .body-pad se achica con un transform:scale() hasta que
@@ -2462,19 +2704,26 @@ function fitDeliveryCard() {
 // de vuelta al ancho real de pantalla. Como el ancho se escala en la misma proporción que
 // el alto, el resultado final siempre vuelve a ocupar el 100% del ancho disponible.
 function fitBodyPad() {
-  const pad = document.querySelector('.body-pad');
-  if (!pad) return;
+  // .body-pad (afuera, nunca se escala) le da el margen horizontal fijo de 16px, igual
+  // que .hero/.action-bar — lo que efectivamente se ensancha/achica acá es sólo
+  // .body-pad-fit, adentro, así ese margen nunca se encoge junto con el contenido (ver
+  // comentario en la clase .body-pad-fit). El alto disponible se mide del de AFUERA (el
+  // que de verdad tiene el alto fijo asignado por flex, sin padding vertical propio).
+  const outer = document.querySelector('.body-pad');
+  const pad = document.querySelector('.body-pad-fit');
+  if (!outer || !pad) return;
   pad.style.width = '';
   pad.style.transform = '';
+  pad.style.marginTop = '';
   const style = getComputedStyle(pad);
   const paddingY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   const gapY = parseFloat(style.rowGap) || 0;
-  const availableH = pad.clientHeight;
+  const availableH = outer.clientHeight;
   const availableW = pad.clientWidth;
   if (availableH <= 0 || availableW <= 0) return;
-  // + gapY*(n-1): el "gap" del flex (ver .body-pad) separa a los hijos entre sí, aparte
-  // de lo que mide cada uno — sin sumarlo acá, el alto natural salía corto y el scale
-  // terminaba quedando un poco más grande de lo que debía (y algo se pasaba de largo).
+  // + gapY*(n-1): el "gap" del flex (ver .body-pad-fit) separa a los hijos entre sí,
+  // aparte de lo que mide cada uno — sin sumarlo acá, el alto natural salía corto y el
+  // scale terminaba quedando un poco más grande de lo que debía (y algo se pasaba de largo).
   const measureHeight = () => {
     const kids = [...pad.children];
     return kids.reduce((sum, child) => sum + child.offsetHeight, 0) + paddingY + gapY * Math.max(0, kids.length - 1);
@@ -2497,6 +2746,15 @@ function fitBodyPad() {
   // haga falta para que la altura entre sí o sí — nunca se recorta ni se esconde nada.
   const scale = Math.min(bestScale, availableH / finalHeight);
   pad.style.transform = `scale(${scale})`;
+  // Centrado vertical a mano (en vez de justify-content:center en .body-pad): hay que
+  // repartir el sobrante del alto YA ESCALADO (lo que de verdad se ve), no del alto
+  // natural sin escalar — flexbox no sabe nada del scale() de acá arriba, así que
+  // centrarlo con justify-content terminaba empujando la caja (con todo el contenido
+  // adentro, escalado desde su esquina superior) para arriba del todo, pisando .hero,
+  // cada vez que el contenido natural era mucho más alto que el espacio disponible.
+  const visualHeight = finalHeight * scale;
+  const leftover = Math.max(0, availableH - visualHeight);
+  pad.style.marginTop = `${leftover / 2}px`;
 }
 
 function render() {
@@ -2528,6 +2786,7 @@ function render() {
         <button class="show-all-btn" onclick="openRouteOverlay()">Ver ruta completa</button>
       </div>`;
     setActionBar(null);
+    fitCounterBar();
     return;
   }
 
@@ -2536,8 +2795,15 @@ function render() {
   const deliveredCount = stops.filter(s => s.entregado).length;
   const curPendingIdx = pending.findIndex(s => s.cliente.id === c.id);
   const others = pending.slice(curPendingIdx + 1, curPendingIdx + 3);
-
-  const skuHTML = withCafeIfNoted(current.parts, current.conf).map(p =>
+  const nextUp = getNextUpGroup(stops, current);
+  const active = STOPS_BY_ID[activeStopId] || current;
+  // Con la tarjeta "Next Up" activa, los íconos de la naranja arriba muestran lo que hay
+  // que entregarle a quien esté SELECCIONADO en los casilleros (ver initNextUpTileGestures),
+  // no siempre al cliente actual — así se puede repasar qué le toca a cada uno del grupo
+  // tocando su casillero. Sin la tarjeta, sigue siendo siempre el de la entrega actual
+  // (selectStop() ahí es para otra cosa — Waze/el segundo tap — no para previsualizar SKU).
+  const skuSource = nextUp ? active : current;
+  const skuHTML = withCafeIfNoted(skuSource.parts, skuSource.conf).map(p =>
     `<div class="sku"><span class="sku-qty">${p.qty}</span>${skuIcon(p.k)}</div>`
   ).join('');
 
@@ -2551,20 +2817,21 @@ function render() {
       <div class="delivery-card">${skuHTML}</div>
     </div>
     <div class="body-pad">
+     <div class="body-pad-fit">
       <div class="client-block">
-        <div class="client-head">
+        <div class="client-head${nextUp ? ' next-up-active' : ''}">
           <div>
+            ${nextUp ? `<div class="next-up-title">${nextUp.zona ? `<div class="next-up-zona">${nextUp.zona}</div>` : ''}<div class="next-up-condo">${nextUp.label}</div></div>` : `
             <div class="client-name">${c.nombre}</div>
             <div class="client-row">
-              <div class="client-zona">${c.zona || ''}</div>
-              <div class="client-addr">${addrLink(c, addrHTML(c.notas))}</div>
-            </div>
+              <div class="client-addr">${addrLink(c, `<span class="client-zona">${c.zona || ''}</span>${addrHTML(c.notas)}`)}</div>
+            </div>`}
           </div>
           <button class="waze-pin-btn" title="Guardar ubicación GPS actual como pin de Waze" onclick="setWazePinFromGPS(${c.id})">${iconWazePin(70)}</button>
         </div>
         ${current.conf && current.conf.nota ? `<div class="note-pill"><span class="warn">${iconNoteWarn(48)}</span>${current.conf.nota}</div>` : ''}
       </div>
-      ${others.length ? `
+      ${nextUp ? nextUpHTML(nextUp) : (others.length ? `
       <div class="next-block">
         <div class="next-rows">
           ${others.map((s, i) => `
@@ -2580,7 +2847,8 @@ function render() {
               </div>
             </div>`).join('')}
         </div>
-      </div>` : ''}
+      </div>` : '')}
+     </div>
     </div>
     <div class="action-bar">
       <button id="msg-btn" class="round-btn" title="Mensaje">${iconMessage(90)}</button>
@@ -2588,11 +2856,12 @@ function render() {
       <button id="egg-btn" class="egg-btn" title="Confirmar entrega">${iconEggConfirm(122)}</button>
     </div>`;
 
-  const active = STOPS_BY_ID[activeStopId] || current;
   setActionBar(active.cliente);
   initNextRowGestures();
+  initNextUpTileGestures();
   initMsgBtnEtaSwipe();
   fitDeliveryCard();
+  fitCounterBar();
   fitBodyPad();
 }
 
@@ -3558,6 +3827,17 @@ function initNextRowGestures() {
   });
 }
 
+// Mismo espíritu que initNextRowGestures(), para los casilleros de la tarjeta "Next Up"
+// — tocar uno manda los botones de abajo (mensaje/nota/huevo) a esa persona (ver
+// selectStop()/setActionBar() en render()). El selector [data-client-id] deja afuera al
+// casillero "+N" y a los <div> vacíos de relleno (ninguno de los dos es una persona).
+function initNextUpTileGestures() {
+  document.querySelectorAll('.next-up-tile[data-client-id]').forEach(tile => {
+    const id = parseInt(tile.dataset.clientId, 10);
+    tile.addEventListener('click', () => selectStop(id));
+  });
+}
+
 // Cliente vigente en el botón de mensaje de la pantalla principal — lo guarda
 // setActionBar() en cada render para que initMsgBtnEtaSwipe() sepa a qué cliente abrirle
 // el overlay si el arrastre horizontal sobre ese botón llega a activarse.
@@ -4280,9 +4560,16 @@ function initRouteSwipeOpen() {
   let activePointerId = null, startX = null, startY = null, dy = 0, locked = null;
 
   area.addEventListener('pointerdown', e => {
-    // #msg-btn (ver initMsgBtnEtaSwipe) ya captura este mismo puntero para su propio
-    // arrastre horizontal — capturarlo acá también se lo robaría a mitad de gesto.
-    if (e.target.closest('#msg-btn')) return;
+    // Cualquier <button>, o .next-row/.next-up-tile (su propio tap selecciona a ese
+    // cliente — ver initNextRowGestures()/initNextUpTileGestures()): esta captura se hace
+    // en el pointerdown, ANTES de saber si el gesto va a terminar siendo un arrastre de
+    // verdad — setPointerCapture() redirige el mouseup/click posterior al elemento que
+    // capturó (acá, #page-main) sin importar dónde quedó realmente el dedo, así que un
+    // simple tap sobre cualquiera de estos perdía su click entero, silenciosamente (el
+    // browser lo entrega al fondo en vez de al elemento tocado). #msg-btn en particular
+    // además tiene su propio arrastre horizontal (ver initMsgBtnEtaSwipe) — capturarlo acá
+    // también se lo robaría a mitad de gesto.
+    if (e.target.closest('button, .next-row, .next-up-tile')) return;
     if (activePointerId !== null) return; // segundo dedo — ignorar
     activePointerId = e.pointerId;
     startX = e.clientX; startY = e.clientY; dy = 0; locked = null;
@@ -4583,8 +4870,6 @@ function quickParadaRow(q) {
 function initRouteDragDrop() {
   const container = document.getElementById('route-list-body');
   const getRows = () => [...container.querySelectorAll('.parada-row[data-client-id]')];
-  const AUTOSCROLL_ZONE = 56; // px desde el borde donde arranca el autoscroll
-  const AUTOSCROLL_MAX_SPEED = 14; // px por frame pegado al borde mismo
   let dragRow = null, dragHandle = null, startY = 0, lastClientY = 0, rafId = null;
 
   function reorderIfNeeded() {
@@ -4607,13 +4892,6 @@ function initRouteDragDrop() {
 
   function tick() {
     if (!dragRow) { rafId = null; return; }
-    const rect = container.getBoundingClientRect();
-    const distTop = lastClientY - rect.top;
-    const distBottom = rect.bottom - lastClientY;
-    let scrollBy = 0;
-    if (distTop < AUTOSCROLL_ZONE) scrollBy = -AUTOSCROLL_MAX_SPEED * (1 - Math.max(distTop, 0) / AUTOSCROLL_ZONE);
-    else if (distBottom < AUTOSCROLL_ZONE) scrollBy = AUTOSCROLL_MAX_SPEED * (1 - Math.max(distBottom, 0) / AUTOSCROLL_ZONE);
-    if (scrollBy) container.scrollTop += scrollBy;
     dragRow.style.transform = `translateY(${lastClientY - startY}px)`;
     reorderIfNeeded();
     rafId = requestAnimationFrame(tick);
@@ -4764,12 +5042,22 @@ function positionCubeSheet() {
 // resize/rotación, para que la hoja no quede paneada con una medida vieja.
 setAppHeight();
 positionCubeSheet();
-window.addEventListener('resize', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitBodyPad(); });
-window.addEventListener('orientationchange', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitBodyPad(); });
-window.addEventListener('pageshow', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitBodyPad(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitBodyPad(); } });
+window.addEventListener('resize', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitCounterBar(); fitBodyPad(); });
+window.addEventListener('orientationchange', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitCounterBar(); fitBodyPad(); });
+window.addEventListener('pageshow', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitCounterBar(); fitBodyPad(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitCounterBar(); fitBodyPad(); } });
 if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitBodyPad(); });
+  window.visualViewport.addEventListener('resize', () => { setAppHeight(); positionCubeSheet(); goToPagerIndex(pagerIndex); fitDeliveryCard(); fitCounterBar(); fitBodyPad(); });
+}
+// 'Inter' carga con display=swap (ver <link> de Google Fonts) — el primer render puede
+// pasar con la tipografía de respaldo del sistema (p.ej. San Francisco en iPad) todavía
+// puesta, que mide distinto (a veces más alta/con más líneas envueltas) que Inter ya
+// cargada. fitDeliveryCard()/fitBodyPad() miden offsetHeight en ESE momento y el scale
+// que calculan queda fijo — sin esto, cuando Inter efectivamente carga un instante
+// después, nada vuelve a recalcular y el texto queda achicado de más (y así se queda:
+// nada en el contenido "cambió" para un resize posterior).
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => { fitDeliveryCard(); fitCounterBar(); fitBodyPad(); });
 }
 
 initPager();
