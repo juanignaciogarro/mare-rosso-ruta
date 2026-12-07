@@ -3011,16 +3011,26 @@ async function renderDashboard() {
   // "Refill" es independiente de qué semana/día se esté mirando en el dashboard —
   // es una alerta operativa sobre el día real de hoy, usando los datos en vivo
   // (comparte el mismo TEST_CARGA_WEEK_OFFSET que "Cargar Dino" para poder probar
-  // ambos contra la misma semana de prueba cuando haga falta). Compara lo que FALTA
-  // entregar hoy (no lo pedido en total — eso no baja con las entregas) contra la
-  // capacidad del vehículo, que a su vez depende de cuánta gente hay a bordo.
+  // ambos contra la misma semana de prueba cuando haga falta). Compara totalCartones
+  // (lo PEDIDO en total hoy, no lo que falta) contra la capacidad del vehículo, que a su
+  // vez depende de cuánta gente hay a bordo.
+  //
+  // A propósito totalCartones y no "lo que falta entregar" (como era antes): ese otro
+  // número BAJA con cada entrega ya hecha, así que apenas se entregaban un par de
+  // paradas chicas podía caer por debajo de la capacidad y esconder el banner (y con él,
+  // el único botón para fijar el punto de refill) — aun cuando el punto de refill
+  // TODAVÍA no se hubiera fijado y "Cargar Dino" (que sí usa el armado real de cajones,
+  // sobre lo que falta, y por eso no coincide necesariamente con esta cuenta aproximada)
+  // siguiera rechazando cargar por el mismo motivo. totalCartones no baja con las
+  // entregas, así que el banner (y el botón) quedan visibles — pudiéndose fijar o
+  // cambiar el punto de refill — durante todo el día en el que hizo falta, sin importar
+  // cuánto ya se entregó.
   const banner = document.getElementById('dash-refill-banner');
   if (banner) {
     const refillWeekKey = TEST_CARGA_WEEK_OFFSET === null ? wk.key : getWeekDates(TEST_CARGA_WEEK_OFFSET).key;
     const refillPedidos = TEST_CARGA_WEEK_OFFSET === null ? PEDIDOS : await getDashPedidosForWeek(refillWeekKey);
-    const { remaining } = computeDashTotals(todayDefaultDay(), refillWeekKey, refillPedidos);
-    const todayRemaining = remaining.gsp + remaining.gcp + remaining.pcp / 2;
-    const needsRefill = todayRemaining > vehicleCapacityCartones(PERSONAS_EN_RUTA);
+    const { totalCartones } = computeDashTotals(todayDefaultDay(), refillWeekKey, refillPedidos);
+    const needsRefill = totalCartones > vehicleCapacityCartones(PERSONAS_EN_RUTA);
     banner.style.display = needsRefill ? 'flex' : 'none';
     const boundaryEl = document.getElementById('dash-refill-boundary');
     if (needsRefill && boundaryEl) {
