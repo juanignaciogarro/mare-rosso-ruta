@@ -4932,6 +4932,7 @@ function initRouteDragDrop() {
       // que la fila quede un paso atrás de donde se soltó de verdad.
       const settledRow = dragRow;
       const newOrder = getRows().map(r => parseInt(r.dataset.clientId));
+      const draggedId = parseInt(settledRow.dataset.clientId, 10);
       dragRow = null; dragHandle = null;
       routeDragActive = false;
       // Que se note que soltar la fila la "deja caer" en su lugar — sin esto, el transform
@@ -4944,7 +4945,7 @@ function initRouteDragDrop() {
         settledRow.classList.remove('parada-dragging');
         settledRow.style.transition = '';
         settledRow.style.position = '';
-        persistNewOrder(newOrder);
+        persistNewOrder(newOrder, draggedId);
       }, 180);
     };
     handle.addEventListener('pointerup', endDrag);
@@ -4952,16 +4953,70 @@ function initRouteDragDrop() {
   });
 }
 
-// Renumera TODO el orden de ese día (1..N, pendientes recién arrastrados + entregados al
-// final, igual que antes) y lo persiste directo en clientes.orden_<dia> — ya no en
-// kv_store, para que sobreviva entre semanas (ver buildStops()). Actualiza CLIENTES en
-// memoria de una (antes del round-trip a Supabase) para que el repintado de abajo ya
-// muestre el orden nuevo, sin esperar al próximo poll.
-function persistNewOrder(newPendingOrder) {
-  const stops = buildStops(selectedDay);
-  const doneIds = stops.filter(s => s.entregado).map(s => s.cliente.id);
+// Espaciado entre valores de orden_<dia> consecutivos al asignar uno nuevo "desde cero"
+// (extremo de la lista, o día sin ningún valor todavía) — bien ancho a propósito, para
+// que, intercalando de a uno (ver persistNewOrder), pasen muchísimos arrastres antes de
+// quedarse sin ningún entero libre entre dos vecinos.
+const ORDEN_GAP = 1000;
+
+// Re-ubica SÓLO al cliente arrastrado (draggedId) — a nadie más — intercalando su
+// orden_<dia> nuevo ENTRE el de sus dos vecinos nuevos en newPendingOrder (el resto de
+// los pendientes, aunque hayan "corrido" un lugar en la lista visual, no cambiaron de
+// posición relativa entre ellos, así que no hace falta tocarles el valor).
+//
+// Antes, CUALQUIER arrastre renumeraba 1..N a TODOS los pendientes confirmados ESA
+// semana — pero orden_<dia> es la posición PERMANENTE del cliente en la ruta (persiste
+// entre semanas, ver buildStops()), no algo ligado a qué semana confirmó, y cada semana
+// confirma un subconjunto distinto. Esa renumeración completa terminaba pisando el
+// mismo número en clientes totalmente distintos de una semana a la otra, cada vez que
+// alguien arrastraba algo — con el tiempo, decenas de clientes sin ninguna relación
+// quedaron con el mismo orden_<dia> (lo mostró un relevamiento real de los datos).
+// Tocar sólo al que se arrastró evita que vuelva a pasar.
+//
+// A los que todavía no tienen orden_<dia> (null, flotan siempre arriba de todo — ver
+// buildStops()) no les sirve de límite real para intercalar: un vecino null se salta,
+// buscando más allá, el próximo con un valor numérico de verdad.
+function persistNewOrder(newPendingOrder, draggedId) {
   const ordenKey = 'orden_' + selectedDay;
-  const fullOrder = [...newPendingOrder, ...doneIds];
+  const idx = newPendingOrder.indexOf(draggedId);
+  const dragged = CLIENTES.find(c => c.id === draggedId);
+  if (!dragged || idx === -1) return;
+
+  const ordenOf = id => { const c = CLIENTES.find(x => x.id === id); return c ? c[ordenKey] : null; };
+  let prevVal = null;
+  for (let i = idx - 1; i >= 0; i--) { const v = ordenOf(newPendingOrder[i]); if (v != null) { prevVal = v; break; } }
+  let nextVal = null;
+  for (let i = idx + 1; i < newPendingOrder.length; i++) { const v = ordenOf(newPendingOrder[i]); if (v != null) { nextVal = v; break; } }
+
+  let changed;
+  if (prevVal == null && nextVal == null) {
+    // Nadie alrededor tiene todavía un orden real (día recién empezando a indexarse) —
+    // el máximo orden_<dia> ya usado ESE día (0 si no hay ninguno) + ORDEN_GAP, para
+    // arrancar lejos de cualquier otro valor existente.
+    const maxExisting = CLIENTES.reduce((m, c) => (c.ruta === selectedDay && c[ordenKey] != null) ? Math.max(m, c[ordenKey]) : m, 0);
+    dragged[ordenKey] = maxExisting + ORDEN_GAP;
+    changed = [dragged];
+  } else if (prevVal == null) {
+    dragged[ordenKey] = nextVal - ORDEN_GAP;
+    changed = [dragged];
+  } else if (nextVal == null) {
+    dragged[ordenKey] = prevVal + ORDEN_GAP;
+    changed = [dragged];
+  } else if (nextVal - prevVal >= 2) {
+    dragged[ordenKey] = Math.round((prevVal + nextVal) / 2);
+    changed = [dragged];
+  } else {
+    // Vecinos pegados (p.ej. 10 y 11) — ni un entero libre en el medio. Único caso en el
+    // que hace falta renumerar más de uno — pero sólo a los pendientes VISIBLES esta
+    // semana (nunca a quien no esté confirmado ahora), y con espaciado ancho (de a
+    // ORDEN_GAP) para que la próxima vez vuelva a haber lugar de sobra.
+    changed = newPendingOrder.map((id, i) => {
+      const c = CLIENTES.find(x => x.id === id);
+      if (c) c[ordenKey] = (i + 1) * ORDEN_GAP;
+      return c;
+    }).filter(Boolean);
+  }
+
   // Manda la FILA COMPLETA de cada cliente (no sólo {id, orden_<dia>}) — Supabase/PostgREST
   // no reconoce un upsert de columnas parciales como "actualizar la fila que ya existe"
   // (en vez de eso intenta INSERTAR una fila nueva, que sale con error porque le faltan
@@ -4969,13 +5024,7 @@ function persistNewOrder(newPendingOrder) {
   // inicial (ver genesisIndexOrden). Sin esto, el arrastre se veía bien en el momento
   // pero el error quedaba silencioso (sólo console.error) y el próximo poll de 25s
   // volvía a traer el orden viejo de Supabase, pisando el cambio que nunca se guardó.
-  const updates = fullOrder.map((id, i) => {
-    const c = CLIENTES.find(x => x.id === id);
-    if (!c) return null;
-    c[ordenKey] = i + 1; // reflejar en memoria ya mismo, antes del round-trip a Supabase
-    return { ...c };
-  }).filter(Boolean);
-  sbUpsert('clientes', updates).catch(e => console.error(e));
+  sbUpsert('clientes', changed.map(c => ({ ...c }))).catch(e => console.error(e));
   render();
   renderRouteOverlay();
 }
