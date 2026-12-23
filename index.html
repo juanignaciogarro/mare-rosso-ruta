@@ -374,7 +374,7 @@
      hacia la derecha revela, detrás, una burbuja de esquinas redondeadas que crece con
      el arrastre. Tap en esa burbuja ya revelada abre Waze (mismo destino que addrLink,
      pero con el logo de Waze de verdad en vez de la dirección) — mantener presionada
-     fija el GPS (ver bindHoldButton). */
+     fija el GPS. */
   .waze-reveal-wrap {
     position: relative; overflow: hidden; flex: 1; min-width: 0; touch-action: pan-y;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -520,12 +520,29 @@
        el margen VISUAL real queda en 28+8=36px, igual que .hero/.body-pad. */
     padding: 10px 28px calc(env(safe-area-inset-bottom) + 5px);
   }
-  .egg-btn { margin-left: auto; }
+  /* El huevo ahora vive envuelto en .egg-reveal-wrap (ver initEggCashReveal) — mismo
+     tamaño exacto que el botón (122px, ver iconEggConfirm(122) en render()) para que
+     envolverlo no corra nada más en .action-bar. Arrastrar el huevo hacia la izquierda
+     encoge el huevo (scale) y agranda, en el mismo lugar — superpuestos, nunca lado a
+     lado como en .waze-reveal-wrap — la burbuja de efectivo detrás; no hay lugar de sobra
+     al lado del huevo (ya pegado al borde derecho) para revelar algo "al costado" sin
+     recortarlo o empujar a los otros botones de .action-bar. */
+  .egg-reveal-wrap {
+    position: relative; width: 122px; height: 122px; flex-shrink: 0; margin-left: auto;
+    touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .egg-reveal-wrap #egg-btn, .egg-cash-bubble {
+    position: absolute; inset: 0; transform-origin: center;
+  }
+  .egg-cash-bubble {
+    border-radius: 28%; background: #3FA34D; transform: scale(0);
+    display: flex; align-items: center; justify-content: center; pointer-events: none;
+  }
   /* Igual que .cube-sheet-handle/.drag-target: el arrastre horizontal propio (ver
      initMsgBtnEtaSwipe) necesita touch-action:none para que iOS no se adelante con su
      propio gesto de scroll antes de que el JS llegue a leer el movimiento. */
   #msg-btn { touch-action: none; }
-  /* El huevo tiene su propio "mantener presionado" (ver bindHoldButton) — sin esto, el
+  /* El huevo tiene su propio "mantener presionado" (ver initEggCashReveal) — sin esto, el
      navegador toma ese mismo gesto como selección de texto (resaltado celeste) o, en iOS,
      como el callout nativo (menú de copiar/compartir), en vez de dejarlo pasar entero al
      JS. .waze-reveal-wrap tiene la misma protección en su propia regla más arriba (ahí
@@ -1438,6 +1455,19 @@ function iconEggConfirm(size) {
 </svg>`;
 }
 
+// Billete simple — va DENTRO de .egg-cash-bubble (ver initEggCashReveal), el fondo
+// verde lo pone la burbuja, no el ícono.
+function iconCash(size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 92 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="14" y="28" width="64" height="36" rx="8" fill="white"/>
+<circle cx="46" cy="46" r="10" fill="#3FA34D"/>
+<circle cx="24" cy="36" r="3" fill="#3FA34D"/>
+<circle cx="24" cy="56" r="3" fill="#3FA34D"/>
+<circle cx="68" cy="36" r="3" fill="#3FA34D"/>
+<circle cx="68" cy="56" r="3" fill="#3FA34D"/>
+</svg>`;
+}
+
 function iconNoteWarn(size) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 92 92" fill="none" xmlns="http://www.w3.org/2000/svg">
 <rect opacity="0.5" width="92" height="92" rx="46" fill="white"/>
@@ -1775,7 +1805,7 @@ async function setEntregado(stop, entregado) {
 // If the driver manually selected a different upcoming stop and confirmed that one
 // instead, they're still on the way to the current stop — Waze must stay put.
 //
-// navigate:false (mantener presionado el huevo, ver bindHoldButton) salta sólo el
+// navigate:false (mantener presionado el huevo, ver initEggCashReveal) salta sólo el
 // openWaze — confirma y avanza igual que un tap normal, pero sin mandar a Waze.
 function onConfirmClick(clienteId, { navigate = true } = {}) {
   const stop = STOPS_BY_ID[clienteId];
@@ -1834,13 +1864,13 @@ function initPager() {
   let startX = null, startY = null, dx = 0, isSwipe = null;
 
   pager.addEventListener('pointerdown', e => {
-    // #msg-btn (ver initMsgBtnEtaSwipe) y .waze-reveal-wrap (ver initWazeRevealSwipe)
-    // tienen su propio arrastre horizontal, y burbujean el mismo pointerdown/pointermove
-    // hasta acá (son descendientes de #pager) — sin este corte, los dos gestos lo seguían
-    // a la vez: se abría el selector/la burbuja Y la página se corría por debajo. startX
-    // en null hace que el pointermove de más abajo lo ignore por completo mientras dure
-    // este puntero.
-    if (e.target.closest('#msg-btn, .waze-reveal-wrap')) { startX = null; return; }
+    // #msg-btn (ver initMsgBtnEtaSwipe), .waze-reveal-wrap (ver initWazeRevealSwipe) y
+    // .egg-reveal-wrap (ver initEggCashReveal) tienen su propio arrastre horizontal, y
+    // burbujean el mismo pointerdown/pointermove hasta acá (son descendientes de #pager)
+    // — sin este corte, los dos gestos lo seguían a la vez: se abría el selector/la
+    // burbuja Y la página se corría por debajo. startX en null hace que el pointermove de
+    // más abajo lo ignore por completo mientras dure este puntero.
+    if (e.target.closest('#msg-btn, .waze-reveal-wrap, .egg-reveal-wrap')) { startX = null; return; }
     startX = e.clientX; startY = e.clientY; dx = 0; isSwipe = null;
   });
   pager.addEventListener('pointermove', e => {
@@ -2560,30 +2590,12 @@ function setWazePinFromGPS(clienteId) {
   );
 }
 
-// Tap corto vs. mantener presionado, para botones con una acción normal (onclick nativo,
-// asignado aparte) y otra de "hold". Mismo patrón que initMsgBtnEtaSwipe(): la duración
-// se mide en pointerup (no con un setTimeout a mitad del gesto), así cualquiera de las dos
-// acciones sigue disparando dentro del mismo gesto real del usuario — necesario para que
-// openExternal()/geolocation no queden bloqueados por el popup blocker de Safari/iOS. El
-// click nativo de mouse SÍ dispara después de un mouseup aunque haya pasado el umbral (a
-// diferencia del touch, que el navegador ya suprime solo) — por eso se traga ese próximo
-// click, una sola vez, para no ejecutar TAMBIÉN la acción de tap corto.
+// Umbral compartido de "mantener presionado" (ver initWazeRevealSwipe/initEggCashReveal)
+// — ambos calculan tap-vs-hold a mano, con la duración medida en pointerup (no con un
+// setTimeout a mitad del gesto), así cualquiera de las dos acciones sigue disparando
+// dentro del mismo gesto real del usuario — necesario para que openExternal()/
+// geolocation no queden bloqueados por el popup blocker de Safari/iOS.
 const HOLD_MS = 400;
-function bindHoldButton(btn, onHold) {
-  if (!btn) return;
-  let pointerId = null, downAt = 0, suppressNextClick = false;
-  btn.addEventListener('pointerdown', e => { pointerId = e.pointerId; downAt = e.timeStamp; });
-  const endPress = e => {
-    if (e.pointerId !== pointerId) return;
-    pointerId = null;
-    if (e.timeStamp - downAt >= HOLD_MS) { suppressNextClick = true; onHold(); }
-  };
-  btn.addEventListener('pointerup', endPress);
-  btn.addEventListener('pointercancel', () => { pointerId = null; });
-  btn.addEventListener('click', e => {
-    if (suppressNextClick) { suppressNextClick = false; e.stopPropagation(); e.preventDefault(); }
-  }, true);
-}
 
 // "Condominio Cerro Real, Casa 74" → nombre del lugar (gris, bold) + unidad final (más
 // grande, peso liviano), partiendo por la ÚLTIMA coma. Sin coma, todo queda como "condo".
@@ -2975,7 +2987,10 @@ function render() {
     <div class="action-bar">
       <button id="msg-btn" class="round-btn" title="Mensaje">${iconMessage(90)}</button>
       <button id="note-btn" class="round-btn" title="Nota">${iconPencil(90)}</button>
-      <button id="egg-btn" class="egg-btn" title="Confirmar entrega">${iconEggConfirm(122)}</button>
+      <div class="egg-reveal-wrap">
+        <div class="egg-cash-bubble" title="Marcar como pagado en efectivo">${iconCash(44)}</div>
+        <button id="egg-btn" class="egg-btn" title="Confirmar entrega">${iconEggConfirm(122)}</button>
+      </div>
     </div>`;
 
   setActionBar(active.cliente);
@@ -4047,22 +4062,31 @@ function initWazeRevealSwipe() {
   }, true);
 
   // Tap en la burbuja ya revelada abre Waze (mismo destino que addrLink/openWaze, pero
-  // tocando el logo de Waze de verdad) — mantener presionada (ver bindHoldButton, mismo
-  // patrón que el huevo) fija el GPS en su lugar. Cualquiera de las dos cierra la burbuja
-  // de una, optimista, sin esperar a que vuelva el GPS en el caso del hold.
-  bubble.onclick = e => {
+  // tocando el logo de Waze de verdad) — mantener presionada fija el GPS en su lugar.
+  // Cualquiera de las dos cierra la burbuja de una, optimista, sin esperar a que vuelva
+  // el GPS en el caso del hold.
+  //
+  // Tap/hold calculados a mano acá mismo (mismo truco que endDrag de arriba y que
+  // initEggCashReveal), NO con bindHoldButton + un onclick aparte: ese combo depende de
+  // que el listener de "click" que suprime el tap después de un hold corra ANTES que el
+  // onclick (ambos en el mismo elemento, en el mismo evento) — en el orden en que estaban
+  // escritos acá, el onclick quedaba registrado PRIMERO, así que corría antes de que
+  // hubiera nada que suprimir: un hold terminaba abriendo Waze Y fijando el GPS, los dos.
+  // stopPropagation en el pointerdown separa esto del todo del arrastre de .waze-reveal-wrap
+  // de más arriba — no hace falta que compita por el mismo puntero.
+  let bubbleDownAt = 0;
+  bubble.addEventListener('pointerdown', e => { bubbleDownAt = e.timeStamp; e.stopPropagation(); });
+  bubble.addEventListener('pointerup', e => {
     e.stopPropagation();
     if (wazeRevealOpenFor !== clienteId) return; // todavía no terminó de revelarse
     wazeRevealOpenFor = null;
     setReveal(0);
-    const stop = STOPS_BY_ID[clienteId];
-    if (stop) openWaze(stop.cliente);
-  };
-  bindHoldButton(bubble, () => {
-    if (wazeRevealOpenFor !== clienteId) return;
-    wazeRevealOpenFor = null;
-    setReveal(0);
-    setWazePinFromGPS(clienteId);
+    if (e.timeStamp - bubbleDownAt >= HOLD_MS) {
+      setWazePinFromGPS(clienteId);
+    } else {
+      const stop = STOPS_BY_ID[clienteId];
+      if (stop) openWaze(stop.cliente);
+    }
   });
 }
 
@@ -4082,8 +4106,104 @@ function setActionBar(c) {
   msgBtn.onclick = wa ? () => openMessageOverlay(c.id) : null;
   noteBtn.disabled = false;
   noteBtn.onclick = () => openNoteOverlay(c.id);
-  eggBtn.onclick = () => onConfirmClick(c.id);
-  bindHoldButton(eggBtn, () => onConfirmClick(c.id, { navigate: false }));
+  initEggCashReveal(c.id);
+}
+
+// Igual espíritu que initWazeRevealSwipe(), pero el huevo no tiene lugar al lado para
+// revelar algo "corriéndose" (ya está pegado contra el borde derecho de .action-bar, y no
+// sobra espacio para ensanchar su lugar sin empujar a msg-btn/note-btn) — por eso acá el
+// huevo se achica (scale) en vez de desplazarse, y la burbuja de efectivo crece DETRÁS,
+// superpuesta en el mismo lugar exacto (ver .egg-reveal-wrap), no al costado.
+//
+// Tap/hold normales (confirmar entrega, con o sin navegar a Waze) sólo se evalúan si NO
+// hubo arrastre real (locked se queda null) — si hubo arrastre, el tap/hold de siempre no
+// dispara (ver endDrag): entra en el territorio del gesto nuevo en cambio.
+const EGG_REVEAL_MAX = 70;
+let eggRevealOpenFor = null;
+function initEggCashReveal(clienteId) {
+  const wrap = document.querySelector('.egg-reveal-wrap');
+  if (!wrap) return;
+  const eggBtn = wrap.querySelector('#egg-btn');
+  const bubble = wrap.querySelector('.egg-cash-bubble');
+
+  const setReveal = frac => {
+    eggBtn.style.transform = frac ? `scale(${1 - frac})` : '';
+    bubble.style.transform = `scale(${frac})`;
+    bubble.style.pointerEvents = frac >= 1 ? 'auto' : 'none';
+  };
+  setReveal(eggRevealOpenFor === clienteId ? 1 : 0);
+
+  const DIRECTION_LOCK = 10;
+  let activePointerId = null, startX = 0, startY = 0, downAt = 0, dx = 0, locked = null;
+
+  wrap.addEventListener('pointerdown', e => {
+    if (activePointerId !== null) return;
+    activePointerId = e.pointerId;
+    startX = e.clientX; startY = e.clientY; downAt = e.timeStamp; dx = 0; locked = null;
+  });
+  wrap.addEventListener('pointermove', e => {
+    if (e.pointerId !== activePointerId || locked === false) return;
+    const curDx = e.clientX - startX;
+    const curDy = e.clientY - startY;
+    if (locked === null) {
+      if (Math.abs(curDx) > DIRECTION_LOCK || Math.abs(curDy) > DIRECTION_LOCK) {
+        locked = Math.abs(curDx) > Math.abs(curDy) && curDx < 0; // sólo hacia la izquierda
+        if (locked) wrap.setPointerCapture(e.pointerId);
+      }
+    }
+    if (locked) {
+      e.preventDefault();
+      dx = Math.min(EGG_REVEAL_MAX, Math.max(0, -curDx));
+      setReveal(dx / EGG_REVEAL_MAX);
+    }
+  });
+  const endDrag = e => {
+    if (e.pointerId !== activePointerId) return;
+    if (locked) {
+      if (dx >= EGG_REVEAL_MAX) { eggRevealOpenFor = clienteId; setReveal(1); }
+      else { eggRevealOpenFor = null; setReveal(0); }
+    } else if (eggRevealOpenFor === clienteId) {
+      if (!e.target.closest('.egg-cash-bubble')) { eggRevealOpenFor = null; setReveal(0); }
+      // Si el target SÍ es la burbuja, no hacer nada acá — su propio click (ver abajo) la maneja.
+    } else {
+      // Sin arrastre real y sin burbuja revelada: comportamiento de siempre del huevo.
+      const held = e.timeStamp - downAt;
+      if (held >= HOLD_MS) onConfirmClick(clienteId, { navigate: false });
+      else onConfirmClick(clienteId);
+    }
+    activePointerId = null; locked = null;
+  };
+  wrap.addEventListener('pointerup', endDrag);
+  wrap.addEventListener('pointercancel', endDrag);
+
+  bubble.onclick = e => {
+    e.stopPropagation();
+    if (eggRevealOpenFor !== clienteId) return;
+    eggRevealOpenFor = null;
+    setReveal(0);
+    markPaidCash(clienteId);
+  };
+}
+
+// "Cobrar" del CRM original — misma tabla (pedidos.pago/nota_cobro) que José ya usa del
+// otro lado, así que esto queda reflejado ahí apenas se guarda. pedidoRow() arma la fila
+// completa preservando todo lo demás (entregado incluido) — acá sólo se pisan pago/nota.
+async function markPaidCash(clienteId) {
+  const stop = STOPS_BY_ID[clienteId];
+  if (!stop) return;
+  try {
+    const row = await pedidoRow(stop, stop.entregado);
+    row.pago = 'pagado';
+    row.nota_cobro = 'Efectivo';
+    const idx = PEDIDOS.findIndex(p => p.id === clienteId);
+    if (idx >= 0) PEDIDOS[idx] = row; else PEDIDOS.push(row);
+    await sbUpsert('pedidos', row);
+    toast('💵 Marcado como pagado en efectivo');
+    render();
+  } catch (e) {
+    console.error(e);
+    toast('⚠️ No se pudo marcar como pagado');
+  }
 }
 
 // ═══════════════════════════════════════════════
