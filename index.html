@@ -520,22 +520,35 @@
        el margen VISUAL real queda en 28+8=36px, igual que .hero/.body-pad. */
     padding: 10px 28px calc(env(safe-area-inset-bottom) + 5px);
   }
-  /* El huevo ahora vive envuelto en .egg-reveal-wrap (ver initEggCashReveal) — mismo
-     tamaño exacto que el botón (122px, ver iconEggConfirm(122) en render()) para que
-     envolverlo no corra nada más en .action-bar. Arrastrar el huevo hacia la izquierda
-     encoge el huevo (scale) y agranda, en el mismo lugar — superpuestos, nunca lado a
-     lado como en .waze-reveal-wrap — la burbuja de efectivo detrás; no hay lugar de sobra
-     al lado del huevo (ya pegado al borde derecho) para revelar algo "al costado" sin
-     recortarlo o empujar a los otros botones de .action-bar. */
+  /* msg-btn/note-btn ahora viven agrupados acá (ver initEggCashReveal) — arrastrar el
+     huevo hacia la izquierda los corre a los dos juntos, bien afuera de la pantalla por
+     la izquierda, mismo movimiento que .egg-reveal-wrap de abajo (misma fracción de
+     arrastre) para que se sientan como un solo gesto. */
+  .action-bar-left { display: flex; align-items: center; gap: 16px; }
+  /* El huevo ahora vive envuelto en .egg-reveal-wrap — mismo tamaño exacto que el botón
+     (122px, ver iconEggConfirm(122) en render()) para que envolverlo no corra nada más en
+     .action-bar, pero con overflow visible: al arrastrar, el huevo viaja MÁS a la
+     izquierda que su propia caja (ver EGG_TRAVEL), hacia el lugar que .action-bar-left
+     deja vacío al correrse — ahí no hay que recortar nada. La burbuja de efectivo queda
+     fija en el lugar original del huevo (ver .egg-cash-bubble), así que al arrastrar el
+     huevo de vuelta hasta ahí ("encima" de la burbuja) la tapa de nuevo — por eso
+     desaparece — en vez de tener que soltarlo justo en un punto exacto.
+     Arrastre bidireccional: no es un lock de una sola vía como .waze-reveal-wrap — se
+     puede ir y volver, y al soltar se redondea solo al estado más cercano (revelado del
+     todo o escondido del todo), con una transición suave (ver animateEggSettle en JS). */
   .egg-reveal-wrap {
     position: relative; width: 122px; height: 122px; flex-shrink: 0; margin-left: auto;
-    touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    overflow: visible; touch-action: pan-y;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
-  .egg-reveal-wrap #egg-btn, .egg-cash-bubble {
-    position: absolute; inset: 0; transform-origin: center;
-  }
+  .egg-reveal-wrap #egg-btn { position: relative; }
+  /* 90px, igual que msg-btn/note-btn (iconMessage/iconPencil(90)) — no 122px como el
+     huevo: sólo el FONDO de la burbuja cambia de tamaño respecto al huevo, el ícono de
+     adentro (iconCash) queda con el tamaño que ya tenía. Centrada dentro de la caja de
+     122px del huevo (122-90=32, mitad y mitad: 16px de cada lado). */
   .egg-cash-bubble {
-    border-radius: 28%; background: #3FA34D; transform: scale(0);
+    position: absolute; right: 16px; top: 50%; width: 90px; height: 90px; margin-top: -45px;
+    border-radius: 50%; background: #3FA34D; transform: scale(0);
     display: flex; align-items: center; justify-content: center; pointer-events: none;
   }
   /* Igual que .cube-sheet-handle/.drag-target: el arrastre horizontal propio (ver
@@ -2985,8 +2998,10 @@ function render() {
      </div>
     </div>
     <div class="action-bar">
-      <button id="msg-btn" class="round-btn" title="Mensaje">${iconMessage(90)}</button>
-      <button id="note-btn" class="round-btn" title="Nota">${iconPencil(90)}</button>
+      <div class="action-bar-left">
+        <button id="msg-btn" class="round-btn" title="Mensaje">${iconMessage(90)}</button>
+        <button id="note-btn" class="round-btn" title="Nota">${iconPencil(90)}</button>
+      </div>
       <div class="egg-reveal-wrap">
         <div class="egg-cash-bubble" title="Marcar como pagado en efectivo">${iconCash(44)}</div>
         <button id="egg-btn" class="egg-btn" title="Confirmar entrega">${iconEggConfirm(122)}</button>
@@ -4109,37 +4124,60 @@ function setActionBar(c) {
   initEggCashReveal(c.id);
 }
 
-// Igual espíritu que initWazeRevealSwipe(), pero el huevo no tiene lugar al lado para
-// revelar algo "corriéndose" (ya está pegado contra el borde derecho de .action-bar, y no
-// sobra espacio para ensanchar su lugar sin empujar a msg-btn/note-btn) — por eso acá el
-// huevo se achica (scale) en vez de desplazarse, y la burbuja de efectivo crece DETRÁS,
-// superpuesta en el mismo lugar exacto (ver .egg-reveal-wrap), no al costado.
+// El huevo no tiene lugar al lado para revelar algo "corriéndose" sin más — ya está
+// pegado contra el borde derecho de .action-bar. Por eso, a diferencia de
+// initWazeRevealSwipe(), acá el arrastre corre a msg-btn/note-btn (ver .action-bar-left)
+// bien afuera de la pantalla por la izquierda, A LA PAR del huevo (misma fracción de
+// arrastre para los tres) — así se abre lugar de sobra para que el huevo viaje más allá
+// de su propia caja (ver EGG_TRAVEL) sin recortarse, revelando la burbuja de efectivo que
+// queda FIJA en el lugar original del huevo. Arrastrar el huevo de vuelta hasta ahí lo
+// vuelve a tapar — de ahí que desaparezca "al taparla", no por soltar en un punto exacto.
+//
+// A diferencia del reveal de Waze (una sola vía, con lock), este es bidireccional: se
+// puede abrir Y cerrar arrastrando (frac sube arrastrando a la izquierda, baja arrastrando
+// a la derecha, el punto de partida es el estado actual — ver baseFrac), y al soltar
+// redondea solo al estado más cercano (abierto o cerrado), animado (ver animateEggSettle).
 //
 // Tap/hold normales (confirmar entrega, con o sin navegar a Waze) sólo se evalúan si NO
-// hubo arrastre real (locked se queda null) — si hubo arrastre, el tap/hold de siempre no
-// dispara (ver endDrag): entra en el territorio del gesto nuevo en cambio.
-const EGG_REVEAL_MAX = 70;
+// hubo arrastre real (locked se queda null) y el toque no fue sobre la burbuja ya
+// revelada (eso lo maneja su propio click más abajo) — pase lo que pase con el reveal,
+// tocar el huevo (esté donde esté) sigue confirmando la entrega como siempre.
+const EGG_DRAG_MAX = 90; // px de dedo para ir de frac 0 a 1
+const EGG_TRAVEL = 110;  // px que viaja el huevo a la izquierda en frac=1
 let eggRevealOpenFor = null;
 function initEggCashReveal(clienteId) {
   const wrap = document.querySelector('.egg-reveal-wrap');
   if (!wrap) return;
   const eggBtn = wrap.querySelector('#egg-btn');
   const bubble = wrap.querySelector('.egg-cash-bubble');
+  const left = document.querySelector('.action-bar-left');
+  const leftTravel = left ? left.getBoundingClientRect().right + 24 : 300;
 
   const setReveal = frac => {
-    eggBtn.style.transform = frac ? `scale(${1 - frac})` : '';
+    eggBtn.style.transform = frac ? `translateX(${-frac * EGG_TRAVEL}px)` : '';
     bubble.style.transform = `scale(${frac})`;
     bubble.style.pointerEvents = frac >= 1 ? 'auto' : 'none';
+    if (left) left.style.transform = frac ? `translateX(${-frac * leftTravel}px)` : '';
   };
   setReveal(eggRevealOpenFor === clienteId ? 1 : 0);
 
+  // Transición suave SÓLO al asentarse al soltar (ver endDrag) — durante el arrastre en
+  // vivo no debe haber, si no el huevo queda "atrasado" respecto al dedo.
+  function animateEggSettle() {
+    [eggBtn, bubble, left].forEach(el => { if (el) el.style.transition = 'transform 0.2s ease'; });
+    setTimeout(() => { [eggBtn, bubble, left].forEach(el => { if (el) el.style.transition = ''; }); }, 220);
+  }
+
   const DIRECTION_LOCK = 10;
-  let activePointerId = null, startX = 0, startY = 0, downAt = 0, dx = 0, locked = null;
+  let activePointerId = null, startX = 0, startY = 0, downAt = 0, baseFrac = 0, frac = 0, locked = null;
 
   wrap.addEventListener('pointerdown', e => {
     if (activePointerId !== null) return;
+    [eggBtn, bubble, left].forEach(el => { if (el) el.style.transition = ''; });
     activePointerId = e.pointerId;
-    startX = e.clientX; startY = e.clientY; downAt = e.timeStamp; dx = 0; locked = null;
+    startX = e.clientX; startY = e.clientY; downAt = e.timeStamp; locked = null;
+    baseFrac = eggRevealOpenFor === clienteId ? 1 : 0;
+    frac = baseFrac;
   });
   wrap.addEventListener('pointermove', e => {
     if (e.pointerId !== activePointerId || locked === false) return;
@@ -4147,26 +4185,23 @@ function initEggCashReveal(clienteId) {
     const curDy = e.clientY - startY;
     if (locked === null) {
       if (Math.abs(curDx) > DIRECTION_LOCK || Math.abs(curDy) > DIRECTION_LOCK) {
-        locked = Math.abs(curDx) > Math.abs(curDy) && curDx < 0; // sólo hacia la izquierda
+        locked = Math.abs(curDx) > Math.abs(curDy); // horizontal en cualquiera de los dos sentidos
         if (locked) wrap.setPointerCapture(e.pointerId);
       }
     }
     if (locked) {
       e.preventDefault();
-      dx = Math.min(EGG_REVEAL_MAX, Math.max(0, -curDx));
-      setReveal(dx / EGG_REVEAL_MAX);
+      frac = Math.min(1, Math.max(0, baseFrac - curDx / EGG_DRAG_MAX));
+      setReveal(frac);
     }
   });
   const endDrag = e => {
     if (e.pointerId !== activePointerId) return;
     if (locked) {
-      if (dx >= EGG_REVEAL_MAX) { eggRevealOpenFor = clienteId; setReveal(1); }
+      animateEggSettle();
+      if (frac >= 0.5) { eggRevealOpenFor = clienteId; setReveal(1); }
       else { eggRevealOpenFor = null; setReveal(0); }
-    } else if (eggRevealOpenFor === clienteId) {
-      if (!e.target.closest('.egg-cash-bubble')) { eggRevealOpenFor = null; setReveal(0); }
-      // Si el target SÍ es la burbuja, no hacer nada acá — su propio click (ver abajo) la maneja.
-    } else {
-      // Sin arrastre real y sin burbuja revelada: comportamiento de siempre del huevo.
+    } else if (!(eggRevealOpenFor === clienteId && e.target.closest('.egg-cash-bubble'))) {
       const held = e.timeStamp - downAt;
       if (held >= HOLD_MS) onConfirmClick(clienteId, { navigate: false });
       else onConfirmClick(clienteId);
@@ -4180,6 +4215,7 @@ function initEggCashReveal(clienteId) {
     e.stopPropagation();
     if (eggRevealOpenFor !== clienteId) return;
     eggRevealOpenFor = null;
+    animateEggSettle();
     setReveal(0);
     markPaidCash(clienteId);
   };
