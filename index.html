@@ -1730,14 +1730,17 @@ async function setEntregado(stop, entregado) {
 // Waze only moves when confirming the CURRENT delivery (the normal sequential flow).
 // If the driver manually selected a different upcoming stop and confirmed that one
 // instead, they're still on the way to the current stop — Waze must stay put.
-function onConfirmClick(clienteId) {
+//
+// navigate:false (mantener presionado el huevo, ver bindHoldButton) salta sólo el
+// openWaze — confirma y avanza igual que un tap normal, pero sin mandar a Waze.
+function onConfirmClick(clienteId, { navigate = true } = {}) {
   const stop = STOPS_BY_ID[clienteId];
   if (!stop) return;
   if (clienteId === currentStopId) {
     const stops = buildStops(selectedDay);
     const nextPending = stops.filter(s => !s.entregado && s.cliente.id !== clienteId)[0] || null;
     if (nextPending) {
-      openWaze(nextPending.cliente);
+      if (navigate) openWaze(nextPending.cliente);
       currentStopId = nextPending.cliente.id;
       activeStopId = nextPending.cliente.id;
     } else {
@@ -2512,6 +2515,31 @@ function setWazePinFromGPS(clienteId) {
   );
 }
 
+// Tap corto vs. mantener presionado, para botones con una acción normal (onclick nativo,
+// asignado aparte) y otra de "hold". Mismo patrón que initMsgBtnEtaSwipe(): la duración
+// se mide en pointerup (no con un setTimeout a mitad del gesto), así cualquiera de las dos
+// acciones sigue disparando dentro del mismo gesto real del usuario — necesario para que
+// openExternal()/geolocation no queden bloqueados por el popup blocker de Safari/iOS. El
+// click nativo de mouse SÍ dispara después de un mouseup aunque haya pasado el umbral (a
+// diferencia del touch, que el navegador ya suprime solo) — por eso se traga ese próximo
+// click, una sola vez, para no ejecutar TAMBIÉN la acción de tap corto.
+const HOLD_MS = 400;
+function bindHoldButton(btn, onHold) {
+  if (!btn) return;
+  let pointerId = null, downAt = 0, suppressNextClick = false;
+  btn.addEventListener('pointerdown', e => { pointerId = e.pointerId; downAt = e.timeStamp; });
+  const endPress = e => {
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    if (e.timeStamp - downAt >= HOLD_MS) { suppressNextClick = true; onHold(); }
+  };
+  btn.addEventListener('pointerup', endPress);
+  btn.addEventListener('pointercancel', () => { pointerId = null; });
+  btn.addEventListener('click', e => {
+    if (suppressNextClick) { suppressNextClick = false; e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
+
 // "Condominio Cerro Real, Casa 74" → nombre del lugar (gris, bold) + unidad final (más
 // grande, peso liviano), partiendo por la ÚLTIMA coma. Sin coma, todo queda como "condo".
 function addrHTML(notas) {
@@ -2571,6 +2599,28 @@ function extractHouseNumber(notas) {
   return matches.length ? matches[matches.length - 1][0] : null;
 }
 
+// Grupos fijados a mano — casos donde el parseo de texto libre (extractCondoLabel) no
+// alcanza para darse cuenta de que es el mismo lugar: se mencionan unos a otros ("a la
+// par de X", "donde X", "contiguo a X") en vez de compartir el mismo nombre de
+// condominio en las notas, o directamente a alguno no le queda ningún nombre
+// reconocible. Nombres EXACTOS como están en la base. Se fusiona con lo que ya se haya
+// detectado automáticamente (ver groupStopsByCondo) — si alguno del grupo YA tiene
+// grupo propio (p.ej. comparte condominio con otro cliente), el grupo entero hereda esa
+// etiqueta en vez de inventar una nueva.
+const MANUAL_CONDO_GROUPS = [
+  ['Anebi Gomez', 'Javier Solano'],
+  ['RGANIC Market', 'Carolina Araya'],
+  ['Tía Lauri', 'Marianne Robert'],
+  ['Karla Schnitzler', 'Elia Sibaja', 'Magda Mejía'],
+  ['Lilly Portilla', 'Rubí Vzz', 'María Chavarría', 'Paralel'],
+  ['Grab&Eat La Estefana', 'Andrea Bedoya'],
+  ['Nidia Solano', 'Anthony Amador - Biomerics'],
+  ['Grab&Eat Bee-Liv', 'Javier Ramos'],
+  ['Adrian Valerio', 'Adriana Obando - Walmart', 'Alejandra Hidalgo', 'Andrea Orozco'],
+  ['Grab&Eat Lindora Village', 'Mauricio Castro', 'Fabi Mora', 'Dayanna Rojas'],
+  ['Maureen Durman', 'Luciana Vargas Durman'],
+];
+
 // Agrupa los stops de un día (ver buildStops) por condominio — sólo cuenta como grupo
 // real si hay 2 o más confirmados ahí ese día. Devuelve un Map clienteId → { label,
 // members } (members en el mismo orden de ruta que stops).
@@ -2585,10 +2635,34 @@ function groupStopsByCondo(stops) {
   });
   const byClienteId = new Map();
   Object.values(byKey).forEach(group => {
-    if (group.members.length < 2) return; // no es grupo
     group.members.forEach(s => byClienteId.set(s.cliente.id, group));
   });
-  return byClienteId;
+
+  const byNombre = new Map();
+  stops.forEach(s => byNombre.set(normalizeForGroupKey(s.cliente.nombre), s));
+  MANUAL_CONDO_GROUPS.forEach(names => {
+    const memberStops = names.map(n => byNombre.get(normalizeForGroupKey(n))).filter(Boolean);
+    if (memberStops.length < 2) return; // nadie o sólo uno confirmado hoy — nada que fusionar
+    let anchor = null;
+    memberStops.forEach(s => { if (!anchor && byClienteId.has(s.cliente.id)) anchor = byClienteId.get(s.cliente.id); });
+    if (!anchor) anchor = { label: memberStops[0].cliente.nombre, members: [] };
+    memberStops.forEach(s => {
+      const existing = byClienteId.get(s.cliente.id);
+      if (existing && existing !== anchor) {
+        existing.members.forEach(m => {
+          if (!anchor.members.includes(m)) anchor.members.push(m);
+          byClienteId.set(m.cliente.id, anchor);
+        });
+      } else if (!anchor.members.includes(s)) {
+        anchor.members.push(s);
+        byClienteId.set(s.cliente.id, anchor);
+      }
+    });
+  });
+
+  const result = new Map();
+  byClienteId.forEach((group, id) => { if (group.members.length >= 2) result.set(id, group); });
+  return result;
 }
 
 // Si currentStop pertenece a un grupo de condominio, arma lo que hay que mostrar en la
@@ -2827,7 +2901,7 @@ function render() {
               <div class="client-addr">${addrLink(c, `<span class="client-zona">${c.zona || ''}</span>${addrHTML(c.notas)}`)}</div>
             </div>`}
           </div>
-          <button class="waze-pin-btn" title="Guardar ubicación GPS actual como pin de Waze" onclick="setWazePinFromGPS(${c.id})">${iconWazePin(70)}</button>
+          <button id="waze-pin-btn" class="waze-pin-btn" title="Waze (mantené presionado para fijar la ubicación GPS actual)">${iconWazePin(70)}</button>
         </div>
         ${current.conf && current.conf.nota ? `<div class="note-pill"><span class="warn">${iconNoteWarn(48)}</span>${current.conf.nota}</div>` : ''}
       </div>
@@ -2857,6 +2931,11 @@ function render() {
     </div>`;
 
   setActionBar(active.cliente);
+  const wazePinBtn = document.getElementById('waze-pin-btn');
+  if (wazePinBtn) {
+    wazePinBtn.onclick = () => openWaze(c);
+    bindHoldButton(wazePinBtn, () => setWazePinFromGPS(c.id));
+  }
   initNextRowGestures();
   initNextUpTileGestures();
   initMsgBtnEtaSwipe();
@@ -3865,6 +3944,7 @@ function setActionBar(c) {
   noteBtn.disabled = false;
   noteBtn.onclick = () => openNoteOverlay(c.id);
   eggBtn.onclick = () => onConfirmClick(c.id);
+  bindHoldButton(eggBtn, () => onConfirmClick(c.id, { navigate: false }));
 }
 
 // ═══════════════════════════════════════════════
