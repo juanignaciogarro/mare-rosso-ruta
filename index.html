@@ -368,8 +368,28 @@
      de ir en una sola línea; si no entra entera junto con .next-block, fitBodyPad() (ver
      .body-pad) achica toda la pantalla para que entre completa, en vez de truncarla. */
   .client-row { margin-top: 8px; min-width: 0; }
-  .waze-pin-btn { border: none; background: none; padding: 0; cursor: pointer; flex-shrink: 0; margin-right: 28px; }
-  .waze-pin-btn:disabled { opacity: 0.5; }
+  /* Antes había un botón de Waze siempre visible acá al lado (el pin, para fijar el GPS)
+     — ahora vive ESCONDIDO debajo de la dirección misma (ver initWazeRevealSwipe): un
+     plain tap sobre la dirección sigue abriendo Waze de una (ver addrLink), arrastrarla
+     hacia la derecha revela, detrás, una burbuja de esquinas redondeadas que crece con
+     el arrastre. Tap en esa burbuja ya revelada abre Waze (mismo destino que addrLink,
+     pero con el logo de Waze de verdad en vez de la dirección) — mantener presionada
+     fija el GPS (ver bindHoldButton). */
+  .waze-reveal-wrap {
+    position: relative; overflow: hidden; flex: 1; min-width: 0; touch-action: pan-y;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .waze-reveal-bubble {
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    width: 0; height: 0; border-radius: 32%; background: var(--orange);
+    display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;
+  }
+  .waze-reveal-bubble svg { flex-shrink: 0; }
+  /* Fondo opaco (igual al de la pantalla, ver body) — mientras no se arrastra, esto tapa
+     del todo a la burbuja de abajo; al arrastrar hacia la derecha dentro del mismo ancho
+     fijo del wrap, el hueco que deja a la izquierda es justamente donde la burbuja queda
+     a la vista. */
+  .waze-reveal-content { position: relative; background: #fff; }
   .client-zona { color: var(--orange-dark); font-weight: 800; font-size: 15px; white-space: nowrap; margin-right: 6px; }
   .client-addr { text-align: left; font-size: 15px; min-width: 0; white-space: normal; overflow-wrap: break-word; }
   .addr-link { color: inherit; text-decoration: none; }
@@ -505,11 +525,12 @@
      initMsgBtnEtaSwipe) necesita touch-action:none para que iOS no se adelante con su
      propio gesto de scroll antes de que el JS llegue a leer el movimiento. */
   #msg-btn { touch-action: none; }
-  /* El huevo y el pin de Waze tienen su propio "mantener presionado" (ver bindHoldButton)
-     — sin esto, el navegador toma ese mismo gesto como selección de texto (resaltado
-     celeste) o, en iOS, como el callout nativo (menú de copiar/compartir), en vez de
-     dejarlo pasar entero al JS. */
-  .round-btn, .egg-btn, .waze-pin-btn {
+  /* El huevo tiene su propio "mantener presionado" (ver bindHoldButton) — sin esto, el
+     navegador toma ese mismo gesto como selección de texto (resaltado celeste) o, en iOS,
+     como el callout nativo (menú de copiar/compartir), en vez de dejarlo pasar entero al
+     JS. .waze-reveal-wrap tiene la misma protección en su propia regla más arriba (ahí
+     además necesita touch-action:pan-y, no manipulation, para su arrastre horizontal). */
+  .round-btn, .egg-btn {
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
   }
   .round-btn.dark {
@@ -1247,28 +1268,16 @@ function iconFlash(size) {
 </svg>`;
 }
 
-function iconWazePin(size) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 92 92" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g filter="url(#filter0_d_50_1294)">
-<path d="M65.146 72H26.854C20.86 72 16 67.14 16 61.146V22.854C16 16.86 20.86 12 26.854 12H65.146C71.14 12 76 16.86 76 22.854V61.146C76 67.14 71.14 72 65.146 72Z" fill="white"/>
-</g>
-<path d="M47.8173 27.8867C43.9208 27.8867 40.2879 29.6384 37.8391 32.744C36.1321 34.9336 35.2116 37.646 35.2116 40.403V42.7222C35.2116 43.7276 34.8184 44.6928 34.1615 45.3899C33.6387 45.9172 32.9818 46.3104 32.2803 46.4847C32.5439 47.1416 33.1561 48.147 34.2509 49.2418C35.1714 50.2025 36.2662 50.9934 37.4459 51.5609V51.5162C38.1877 50.3768 39.4165 49.7199 40.7705 49.7199C41.0341 49.7199 41.2531 49.7646 41.5167 49.8093C43.0941 50.1176 44.3185 51.342 44.6223 52.8747H47.862C51.2313 52.8747 54.4262 51.476 56.7454 49.1971C60.3336 45.6089 61.4284 40.2288 59.4623 35.586C57.4916 30.903 52.9382 27.8867 47.8173 27.8867Z" fill="white"/>
-<path d="M47.8172 26.3093C43.4828 26.3093 39.4164 28.2353 36.6549 31.6939C34.6843 34.1873 33.6342 37.2527 33.6342 40.4477V42.7222C33.6342 43.9019 32.803 44.9967 31.1854 45.086C30.7922 45.086 30.4839 45.3944 30.4437 45.7876C30.399 46.8377 31.5384 48.8083 33.1114 50.3812C34.2061 51.476 35.4752 52.3518 36.8292 53.0489C36.3912 55.4575 38.2725 57.6426 40.7257 57.6426H40.7704C42.6516 57.6426 44.229 56.3288 44.6223 54.5369H47.9066C48.2552 56.3333 49.8325 57.6426 51.7585 57.6426C52.1964 57.6426 52.679 57.5532 53.1169 57.4236C54.2117 57.0751 55.0428 56.2439 55.4361 55.1491C55.7846 54.1437 55.7444 53.1383 55.4361 52.3027C56.3119 51.7352 57.0984 51.123 57.8446 50.3768C60.5123 47.7493 62.0003 44.1611 62.0003 40.4432C62.0003 36.6808 60.5123 33.1774 57.8446 30.5097C55.1724 27.7527 51.5842 26.3093 47.8172 26.3093ZM47.8172 27.8867C52.8935 27.8867 57.4916 30.9521 59.4577 35.6351C61.4284 40.3181 60.3336 45.7027 56.7453 49.2462C54.4262 51.5654 51.2312 52.9238 47.8619 52.9238H44.6223C44.3139 51.3464 43.0896 50.1667 41.5166 49.8584C41.253 49.8137 41.034 49.769 40.7704 49.769C39.4567 49.769 38.1876 50.4259 37.4458 51.5654V51.6101C36.2661 50.9979 35.2116 50.207 34.2508 49.2909C33.156 48.1961 32.5439 47.146 32.2802 46.5338C33.0265 46.3596 33.6386 45.9663 34.1615 45.439C34.8183 44.6928 35.2116 43.7768 35.2116 42.7713V40.4522C35.2116 37.6951 36.1321 34.9827 37.839 32.7931C40.2923 29.5937 43.9252 27.8867 47.8172 27.8867Z" fill="#000001"/>
-<path d="M54.1223 35.6753C53.2465 35.6753 52.5449 36.3768 52.5449 37.2527C52.5449 38.1285 53.2465 38.8301 54.1223 38.8301C54.9981 38.8301 55.6997 38.1285 55.6997 37.2527C55.6952 36.3768 54.9981 35.6753 54.1223 35.6753Z" fill="#000001"/>
-<path d="M44.6672 35.6753C43.7914 35.6753 43.0898 36.3768 43.0898 37.2527C43.0898 38.1285 43.7914 38.8301 44.6672 38.8301C45.5431 38.8301 46.2446 38.1285 46.2446 37.2527C46.2446 36.3768 45.5431 35.6753 44.6672 35.6753Z" fill="#000001"/>
-<path d="M44.4031 41.9314C43.8356 41.9314 43.4424 42.4989 43.7016 43.0262C44.7517 45.2158 46.9412 46.6144 49.39 46.6144C51.8387 46.6144 54.0283 45.2158 55.0784 43.0262C55.2974 42.5034 54.9488 41.9314 54.3769 41.9314C54.0685 41.9314 53.8094 42.1057 53.6753 42.3693C52.8888 43.9869 51.2265 45.037 49.4302 45.037C47.5936 45.037 45.9314 43.9869 45.1851 42.3693C45.0198 42.1101 44.7561 41.9314 44.4031 41.9314Z" fill="#000001"/>
-<defs>
-<filter id="filter0_d_50_1294" x="0" y="0" width="92" height="92" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-<feFlood flood-opacity="0" result="BackgroundImageFix"/>
-<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
-<feOffset dy="4"/>
-<feGaussianBlur stdDeviation="8"/>
-<feComposite in2="hardAlpha" operator="out"/>
-<feColorMatrix type="matrix" values="0 0 0 0 0.239615 0 0 0 0 0.353433 0 0 0 0 0.599038 0 0 0 0.18 0"/>
-<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_50_1294"/>
-<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_50_1294" result="shape"/>
-</filter>
-</defs>
+// Logo real de Waze (ghost) — va DENTRO de la burbuja de esquinas redondeadas que crece
+// al arrastrar la dirección (ver .waze-reveal-bubble/initWazeRevealSwipe), así que el
+// fondo lo pone la burbuja, no el ícono.
+function iconWazeLogo(size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M17.3749 1.57715C13.4784 1.57715 9.84549 3.32885 7.39669 6.43445C5.68969 8.62405 4.76919 11.3364 4.76919 14.0934V16.4126C4.76919 17.418 4.37599 18.3832 3.71909 19.0803C3.19629 19.6076 2.53939 20.0008 1.83789 20.1751C2.10149 20.832 2.71369 21.8374 3.80849 22.9322C4.72899 23.8929 5.82379 24.6839 7.00349 25.2514V25.2066C7.74529 24.0672 8.97409 23.4103 10.3281 23.4103C10.5917 23.4103 10.8107 23.455 11.0743 23.4997C12.6517 23.808 13.8761 25.0324 14.1799 26.5651H17.4196C20.7889 26.5651 23.9838 25.1665 26.303 22.8876C29.8912 19.2994 30.986 13.9192 29.0199 9.27645C27.0492 4.59345 22.4958 1.57715 17.3749 1.57715Z" fill="white"/>
+<path d="M17.3748 0C13.0404 0 8.97397 1.926 6.21247 5.3846C4.24187 7.878 3.19177 10.9434 3.19177 14.1384V16.4129C3.19177 17.5926 2.36057 18.6874 0.74297 18.7767C0.34977 18.7767 0.0414707 19.0851 0.00127067 19.4783C-0.0434293 20.5284 1.09597 22.499 2.66897 24.0719C3.76367 25.1667 5.03277 26.0425 6.38677 26.7396C5.94877 29.1482 7.83007 31.3333 10.2833 31.3333H10.328C12.2092 31.3333 13.7866 30.0195 14.1799 28.2276H17.4642C17.8128 30.024 19.3901 31.3333 21.3161 31.3333C21.754 31.3333 22.2366 31.2439 22.6745 31.1143C23.7693 30.7658 24.6004 29.9346 24.9937 28.8398C25.3422 27.8344 25.302 26.829 24.9937 25.9934C25.8695 25.4259 26.656 24.8137 27.4022 24.0675C30.0699 21.44 31.5579 17.8518 31.5579 14.1339C31.5579 10.3715 30.0699 6.8681 27.4022 4.2004C24.73 1.4434 21.1418 0 17.3748 0ZM17.3748 1.5774C22.4511 1.5774 27.0492 4.6428 29.0153 9.3258C30.986 14.0088 29.8912 19.3934 26.3029 22.9369C23.9838 25.2561 20.7888 26.6145 17.4195 26.6145H14.1799C13.8715 25.0371 12.6472 23.8574 11.0742 23.5491C10.8106 23.5044 10.5916 23.4597 10.328 23.4597C9.01427 23.4597 7.74517 24.1166 7.00337 25.2561V25.3008C5.82367 24.6886 4.76917 23.8977 3.80837 22.9816C2.71357 21.8868 2.10147 20.8367 1.83777 20.2245C2.58407 20.0503 3.19617 19.657 3.71907 19.1297C4.37587 18.3835 4.76917 17.4675 4.76917 16.462V14.1429C4.76917 11.3858 5.68967 8.6734 7.39657 6.4838C9.84987 3.2844 13.4828 1.5774 17.3748 1.5774Z" fill="#000001"/>
+<path d="M23.679 9.36621C22.8032 9.36621 22.1016 10.0677 22.1016 10.9436C22.1016 11.8194 22.8032 12.521 23.679 12.521C24.5548 12.521 25.2564 11.8194 25.2564 10.9436C25.2519 10.0677 24.5548 9.36621 23.679 9.36621Z" fill="#000001"/>
+<path d="M14.2239 9.36621C13.3481 9.36621 12.6465 10.0677 12.6465 10.9436C12.6465 11.8194 13.3481 12.521 14.2239 12.521C15.0998 12.521 15.8013 11.8194 15.8013 10.9436C15.8013 10.0677 15.0998 9.36621 14.2239 9.36621Z" fill="#000001"/>
+<path d="M13.9607 15.6221C13.3932 15.6221 13 16.1896 13.2592 16.7169C14.3093 18.9065 16.4988 20.3051 18.9476 20.3051C21.3963 20.3051 23.5859 18.9065 24.636 16.7169C24.855 16.1941 24.5064 15.6221 23.9345 15.6221C23.6261 15.6221 23.367 15.7964 23.2329 16.06C22.4464 17.6776 20.7841 18.7277 18.9878 18.7277C17.1512 18.7277 15.489 17.6776 14.7427 16.06C14.5774 15.8008 14.3137 15.6221 13.9607 15.6221Z" fill="#000001"/>
 </svg>`;
 }
 
@@ -1825,12 +1834,13 @@ function initPager() {
   let startX = null, startY = null, dx = 0, isSwipe = null;
 
   pager.addEventListener('pointerdown', e => {
-    // #msg-btn (ver initMsgBtnEtaSwipe) tiene su propio arrastre horizontal para el
-    // selector de minutos, y burbujea el mismo pointerdown/pointermove hasta acá (es
-    // descendiente de #pager) — sin este corte, los dos gestos lo seguían a la vez: se
-    // abría el selector Y la página se corría por debajo. startX en null hace que el
-    // pointermove de más abajo lo ignore por completo mientras dure este puntero.
-    if (e.target.closest('#msg-btn')) { startX = null; return; }
+    // #msg-btn (ver initMsgBtnEtaSwipe) y .waze-reveal-wrap (ver initWazeRevealSwipe)
+    // tienen su propio arrastre horizontal, y burbujean el mismo pointerdown/pointermove
+    // hasta acá (son descendientes de #pager) — sin este corte, los dos gestos lo seguían
+    // a la vez: se abría el selector/la burbuja Y la página se corría por debajo. startX
+    // en null hace que el pointermove de más abajo lo ignore por completo mientras dure
+    // este puntero.
+    if (e.target.closest('#msg-btn, .waze-reveal-wrap')) { startX = null; return; }
     startX = e.clientX; startY = e.clientY; dx = 0; isSwipe = null;
   });
   pager.addEventListener('pointermove', e => {
@@ -2930,14 +2940,16 @@ function render() {
      <div class="body-pad-fit">
       <div class="client-block">
         <div class="client-head${nextUp ? ' next-up-active' : ''}">
-          <div>
-            ${nextUp ? `<div class="next-up-title">${nextUp.zona ? `<div class="next-up-zona">${nextUp.zona}</div>` : ''}<div class="next-up-condo">${nextUp.label}</div></div>` : `
-            <div class="client-name">${c.nombre}</div>
-            <div class="client-row">
-              <div class="client-addr">${addrLink(c, `<span class="client-zona">${c.zona || ''}</span>${addrHTML(c.notas)}`)}</div>
-            </div>`}
+          <div class="waze-reveal-wrap" data-cliente-id="${c.id}">
+            <div class="waze-reveal-bubble" title="Waze (mantené presionado para fijar la ubicación GPS actual)">${iconWazeLogo(33)}</div>
+            <div class="waze-reveal-content">
+              ${nextUp ? `<div class="next-up-title">${nextUp.zona ? `<div class="next-up-zona">${nextUp.zona}</div>` : ''}<div class="next-up-condo">${nextUp.label}</div></div>` : `
+              <div class="client-name">${c.nombre}</div>
+              <div class="client-row">
+                <div class="client-addr">${addrLink(c, `<span class="client-zona">${c.zona || ''}</span>${addrHTML(c.notas)}`)}</div>
+              </div>`}
+            </div>
           </div>
-          <button id="waze-pin-btn" class="waze-pin-btn" title="Waze (mantené presionado para fijar la ubicación GPS actual)">${iconWazePin(70)}</button>
         </div>
         ${current.conf && current.conf.nota ? `<div class="note-pill"><span class="warn">${iconNoteWarn(48)}</span>${current.conf.nota}</div>` : ''}
       </div>
@@ -2967,11 +2979,7 @@ function render() {
     </div>`;
 
   setActionBar(active.cliente);
-  const wazePinBtn = document.getElementById('waze-pin-btn');
-  if (wazePinBtn) {
-    wazePinBtn.onclick = () => openWaze(c);
-    bindHoldButton(wazePinBtn, () => setWazePinFromGPS(c.id));
-  }
+  initWazeRevealSwipe();
   initNextRowGestures();
   initNextUpTileGestures();
   initMsgBtnEtaSwipe();
@@ -3960,6 +3968,101 @@ function initNextUpTileGestures() {
   document.querySelectorAll('.next-up-tile[data-client-id]').forEach(tile => {
     const id = parseInt(tile.dataset.clientId, 10);
     tile.addEventListener('click', () => selectStop(id));
+  });
+}
+
+// Reemplaza al viejo botón de Waze siempre visible: ahora la dirección misma es la
+// "pestaña" que se arrastra hacia la derecha para revelar, detrás, la burbuja circular
+// que fija el GPS (ver .waze-reveal-wrap/iconWazeGlyph). Un plain tap (sin arrastre real)
+// le sigue llegando entero a addrLink (abre Waze) — igual que el resto de los gestos de
+// este archivo, el truco es no decidir si es un drag hasta que el movimiento supera
+// DIRECTION_LOCK, y recién ahí capturar el puntero.
+//
+// Pasado WAZE_REVEAL_MAX, el arrastre queda "trabado": seguir empujando el dedo más allá
+// no agranda más la burbuja ni corre más la dirección (dx se clampea). Soltar en ese
+// punto deja la burbuja revelada — no se cierra sola; soltar ANTES del umbral la cierra
+// de nuevo. wazeRevealOpenFor guarda el id del cliente con la burbuja trabada (no hay
+// más de uno a la vez en pantalla) para que, si render() vuelve a dibujar esta misma
+// dirección (p.ej. otro dato cambió), no se "olvide" que seguía revelada.
+const WAZE_REVEAL_MAX = 70;
+let wazeRevealOpenFor = null;
+function initWazeRevealSwipe() {
+  const wrap = document.querySelector('.waze-reveal-wrap');
+  if (!wrap) return;
+  const content = wrap.querySelector('.waze-reveal-content');
+  const bubble = wrap.querySelector('.waze-reveal-bubble');
+  const clienteId = parseInt(wrap.dataset.clienteId, 10);
+
+  const setReveal = frac => {
+    const px = frac * WAZE_REVEAL_MAX;
+    content.style.transform = px ? `translateX(${px}px)` : '';
+    const size = frac * 56;
+    bubble.style.width = size + 'px';
+    bubble.style.height = size + 'px';
+  };
+  setReveal(wazeRevealOpenFor === clienteId ? 1 : 0);
+
+  const DIRECTION_LOCK = 10;
+  let activePointerId = null, startX = 0, startY = 0, dx = 0, locked = null, suppressNextClick = false;
+
+  wrap.addEventListener('pointerdown', e => {
+    if (activePointerId !== null) return;
+    activePointerId = e.pointerId;
+    startX = e.clientX; startY = e.clientY; dx = 0; locked = null;
+  });
+  wrap.addEventListener('pointermove', e => {
+    if (e.pointerId !== activePointerId || locked === false) return;
+    const curDx = e.clientX - startX;
+    const curDy = e.clientY - startY;
+    if (locked === null) {
+      if (Math.abs(curDx) > DIRECTION_LOCK || Math.abs(curDy) > DIRECTION_LOCK) {
+        locked = Math.abs(curDx) > Math.abs(curDy) && curDx > 0; // sólo hacia la derecha
+        if (locked) wrap.setPointerCapture(e.pointerId);
+      }
+    }
+    if (locked) {
+      e.preventDefault();
+      dx = Math.min(WAZE_REVEAL_MAX, Math.max(0, curDx));
+      setReveal(dx / WAZE_REVEAL_MAX);
+    }
+  });
+  const endDrag = e => {
+    if (e.pointerId !== activePointerId) return;
+    if (locked) {
+      if (dx >= WAZE_REVEAL_MAX) { wazeRevealOpenFor = clienteId; setReveal(1); }
+      else { wazeRevealOpenFor = null; setReveal(0); }
+    } else if (wazeRevealOpenFor === clienteId && !e.target.closest('.waze-reveal-bubble')) {
+      // Plain tap en cualquier lado que no sea la burbuja, con la burbuja ya revelada:
+      // la cierra, en vez de dejar que addrLink abra Waze de paso (ver el click de abajo).
+      wazeRevealOpenFor = null;
+      setReveal(0);
+      suppressNextClick = true;
+    }
+    activePointerId = null; locked = null;
+  };
+  wrap.addEventListener('pointerup', endDrag);
+  wrap.addEventListener('pointercancel', endDrag);
+  content.addEventListener('click', e => {
+    if (suppressNextClick) { suppressNextClick = false; e.preventDefault(); e.stopPropagation(); }
+  }, true);
+
+  // Tap en la burbuja ya revelada abre Waze (mismo destino que addrLink/openWaze, pero
+  // tocando el logo de Waze de verdad) — mantener presionada (ver bindHoldButton, mismo
+  // patrón que el huevo) fija el GPS en su lugar. Cualquiera de las dos cierra la burbuja
+  // de una, optimista, sin esperar a que vuelva el GPS en el caso del hold.
+  bubble.onclick = e => {
+    e.stopPropagation();
+    if (wazeRevealOpenFor !== clienteId) return; // todavía no terminó de revelarse
+    wazeRevealOpenFor = null;
+    setReveal(0);
+    const stop = STOPS_BY_ID[clienteId];
+    if (stop) openWaze(stop.cliente);
+  };
+  bindHoldButton(bubble, () => {
+    if (wazeRevealOpenFor !== clienteId) return;
+    wazeRevealOpenFor = null;
+    setReveal(0);
+    setWazePinFromGPS(clienteId);
   });
 }
 
