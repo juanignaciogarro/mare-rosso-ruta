@@ -4899,13 +4899,15 @@ function confirmSelectedRouteStop() {
 // Iconos del header del overlay de ruta. El de cerrar es estático (no cambia con cada
 // render, sólo se completa una vez). El de reordenar SÍ cambia con reorderModeActive (ver
 // toggleReorderMode) — doble flecha para prender el modo, check naranja (mismo ícono que
-// "entrega confirmada" en el mensaje) para guardar — así que se repinta en cada render,
-// no sólo si está vacío.
+// "entrega confirmada" en el mensaje) para guardar — así que se repinta en cada render, no
+// sólo si está vacío. Sólo tiene sentido en "Pendientes" (ahí vive el arrastre, ver
+// renderRouteOverlay) — en "Entregados" queda oculto del todo.
 function initRouteHeaderIcons() {
   const closeBtn = document.getElementById('route-close-btn');
   if (closeBtn && !closeBtn.innerHTML) closeBtn.innerHTML = iconCancel(40);
   const reorderBtn = document.getElementById('route-reorder-btn');
   if (reorderBtn) {
+    reorderBtn.style.display = routeFilter === 'pendientes' ? '' : 'none';
     reorderBtn.innerHTML = reorderModeActive ? iconCheckDone(40) : iconSwapOrder(40);
     reorderBtn.title = reorderModeActive ? 'Confirmar orden' : 'Reordenar';
     reorderBtn.onclick = reorderModeActive ? confirmReorderMode : toggleReorderMode;
