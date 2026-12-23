@@ -4897,15 +4897,21 @@ function confirmSelectedRouteStop() {
   routeSelectedKey = null;
   setEntregado(stop, true);
 }
-// Iconos del header del overlay de ruta. El de cerrar es estático (no cambia con cada
-// render, sólo se completa una vez). El de reordenar SÍ cambia con reorderModeActive (ver
-// toggleReorderMode) — doble flecha para prender el modo, check naranja (mismo ícono que
-// "entrega confirmada" en el mensaje) para guardar — así que se repinta en cada render, no
-// sólo si está vacío. Sólo tiene sentido en "Pendientes" (ahí vive el arrastre, ver
-// renderRouteOverlay) — en "Entregados" queda oculto del todo.
+// Iconos del header del overlay de ruta. El de reordenar cambia con reorderModeActive
+// (ver toggleReorderMode) — doble flecha para prender el modo, check naranja (mismo ícono
+// que "entrega confirmada" en el mensaje) para guardar — así que se repinta en cada
+// render, no sólo si está vacío. Sólo tiene sentido en "Pendientes" (ahí vive el
+// arrastre, ver renderRouteOverlay) — en "Entregados" queda oculto del todo. El de cerrar
+// (ícono fijo, se completa una sola vez) SÍ cambia de acción con el modo: mientras está
+// prendido, ya no cierra el overlay — cancela el reordenamiento (ver cancelReorderMode) y
+// listo, sin cerrar nada; un segundo toque (ya sin el modo prendido) recién ahí cierra.
 function initRouteHeaderIcons() {
   const closeBtn = document.getElementById('route-close-btn');
-  if (closeBtn && !closeBtn.innerHTML) closeBtn.innerHTML = iconCancel(40);
+  if (closeBtn) {
+    if (!closeBtn.innerHTML) closeBtn.innerHTML = iconCancel(40);
+    closeBtn.title = reorderModeActive ? 'Cancelar reordenamiento' : 'Cerrar';
+    closeBtn.onclick = reorderModeActive ? cancelReorderMode : closeRouteOverlay;
+  }
   const reorderBtn = document.getElementById('route-reorder-btn');
   if (reorderBtn) {
     reorderBtn.style.display = routeFilter === 'pendientes' ? '' : 'none';
@@ -5033,9 +5039,34 @@ function initRouteDragDrop() {
     }
   }
 
+  // Si la fila arrastrada queda a AUTO_SCROLL_MARGIN px o menos de un borde de la lista,
+  // la scrollea sola hacia ese lado, a velocidad constante — deja de hacerlo sola (no hace
+  // falta "soltar" el gesto) en cuanto la fila se aleja de nuevo del borde, porque esto se
+  // vuelve a evaluar en cada frame. Mismo truco que moveTo() de reorderIfNeeded(): cualquier
+  // corrimiento de la posición de la fila que no venga del dedo en sí (acá, el scroll) hay
+  // que restárselo al punto de referencia del translateY, si no la fila "salta" bajo el dedo.
+  const AUTO_SCROLL_MARGIN = 10;
+  const AUTO_SCROLL_SPEED = 10; // px por frame
+  function autoScrollIfNeeded() {
+    const containerRect = container.getBoundingClientRect();
+    const draggedRect = dragRow.getBoundingClientRect();
+    let delta = 0;
+    if (draggedRect.top <= containerRect.top + AUTO_SCROLL_MARGIN && container.scrollTop > 0) {
+      delta = -Math.min(AUTO_SCROLL_SPEED, container.scrollTop);
+    } else if (draggedRect.bottom >= containerRect.bottom - AUTO_SCROLL_MARGIN) {
+      const maxScroll = container.scrollHeight - container.clientHeight;
+      delta = Math.min(AUTO_SCROLL_SPEED, maxScroll - container.scrollTop);
+    }
+    if (delta) {
+      container.scrollTop += delta;
+      startY -= delta;
+    }
+  }
+
   function tick() {
     if (!dragRow) { rafId = null; return; }
     dragRow.style.transform = `translateY(${lastClientY - startY}px)`;
+    autoScrollIfNeeded();
     reorderIfNeeded();
     rafId = requestAnimationFrame(tick);
   }
@@ -5174,6 +5205,7 @@ async function confirmReorderMode() {
   const all = buildAllClientsForDay(dia);
   const changed = all.map((s, i) => { s.cliente[ordenKey] = (i + 1) * ORDEN_GAP; return s.cliente; });
   reorderModeActive = false;
+  reorderModeSnapshot = null;
   try {
     // Misma razón que siempre (ver comentario viejo acá abajo en genesisIndexOrden): manda
     // la fila completa de cada cliente, nunca sólo {id, orden_<dia>} — un upsert parcial
@@ -5193,13 +5225,40 @@ async function confirmReorderMode() {
 // Prende/apaga el "modo de reordenar" (ícono a la izquierda de cerrar, ver
 // initRouteHeaderIcons) — mientras está prendido, el poll de 25s (ver el setInterval al
 // final del archivo) se frena entero, para no repintar la lista de abajo del dedo a mitad
-// de un reordenamiento. Apagarlo NO descarta nada: el arrastre de "Pendientes" ya es
-// local-only siempre (ver applyLocalOrder) esté prendido o no este modo — lo único que
-// agrega el modo es la posibilidad de "Confirmar orden" (ver confirmReorderMode) para
-// mandar lo de hoy a la base de verdad.
+// de un reordenamiento. Apagarlo con el ícono (toggle) NO descarta nada: el arrastre de
+// "Pendientes" ya es local-only siempre (ver applyLocalOrder) esté prendido o no este
+// modo — lo único que agrega el modo es la posibilidad de "Confirmar orden" (ver
+// confirmReorderMode) para mandar lo de hoy a la base de verdad. Guarda una foto de
+// LOCAL_ORDER_OVERRIDE de ESE día al prenderse, para poder descartar sólo lo que se
+// arrastre de acá en más si se cancela (ver cancelReorderMode) — no lo que ya estaba
+// local-only de antes.
 let reorderModeActive = false;
+let reorderModeSnapshot = null; // { dia, override } tomado al prender el modo
 function toggleReorderMode() {
   reorderModeActive = !reorderModeActive;
+  reorderModeSnapshot = reorderModeActive
+    ? { dia: selectedDay, override: { ...(LOCAL_ORDER_OVERRIDE[selectedDay] || {}) } }
+    : null;
+  renderRouteOverlay();
+}
+
+// Cancela el modo de reordenar — ver la X del header (initRouteHeaderIcons), que mientras
+// este modo está prendido deja de cerrar el overlay y pasa a hacer esto. A diferencia de
+// "Confirmar orden", descarta lo arrastrado DURANTE este modo: vuelve LOCAL_ORDER_OVERRIDE
+// de ese día al estado exacto de cuando se prendió (reorderModeSnapshot) — no al orden
+// real de la base, que puede no coincidir si ya había algo local-only de ANTES (un
+// arrastre normal, o un "postponer entrega") — eso sí se mantiene, cancelar sólo deshace
+// esta sesión.
+function cancelReorderMode() {
+  if (reorderModeSnapshot) {
+    const { dia, override } = reorderModeSnapshot;
+    if (Object.keys(override).length) LOCAL_ORDER_OVERRIDE[dia] = override;
+    else delete LOCAL_ORDER_OVERRIDE[dia];
+  }
+  reorderModeActive = false;
+  reorderModeSnapshot = null;
+  toast('↩ Reordenamiento cancelado');
+  render();
   renderRouteOverlay();
 }
 
