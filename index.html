@@ -686,7 +686,10 @@
   .parada-note .warn { flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
   /* Envuelve el tirador y el número de posición en un solo target de arrastre más grande
      — agarrar cualquiera de los dos (no sólo el tirador angosto) inicia el reordenamiento. */
-  .drag-target { display: flex; align-items: center; gap: 12px; cursor: grab; touch-action: none; }
+  .drag-target {
+    display: flex; align-items: center; gap: 12px; cursor: grab; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
   .drag-target:active { cursor: grabbing; }
   .drag-handle { color: rgba(255,255,255,0.4); font-size: 18px; flex-shrink: 0; }
   .parada-dragging {
@@ -892,6 +895,7 @@
   <div class="overlay-card">
     <div class="route-header">
       <div class="route-pills" id="route-pills"></div>
+      <button id="route-reorder-btn" class="round-btn" onclick="toggleReorderMode()"></button>
       <button id="route-close-btn" class="round-btn" title="Cerrar" onclick="closeRouteOverlay()"></button>
     </div>
     <div class="route-list" id="route-list-body"></div>
@@ -1073,7 +1077,7 @@ let routeSelectedKey = null; // selection inside the full route list ('c:<client
 // no debe repintar (el poll de 25s llama a renderRouteOverlay() de fondo sin saber si hay
 // un drag en curso; si reemplazara el HTML de la lista a mitad de gesto, la fila que el dedo
 // sigue sosteniendo quedaría huérfana y el código de arrastre la reinsertaría en la lista
-// recién recreada — duplicando esa parada. Ver persistNewOrder(), que sí repinta al soltar).
+// recién recreada — duplicando esa parada. Ver applyLocalOrder(), que sí repinta al soltar).
 let routeDragActive = false;
 let editingApodo = false;
 let STOPS_BY_ID = {};
@@ -1588,27 +1592,51 @@ async function loadAll() {
 // El orden de la ruta vive en clientes.orden_<dia> (columna por día, persiste entre
 // semanas — ver genesisIndexOrden() más abajo para la carga inicial). Sin índice todavía
 // (cliente nuevo, o nunca confirmado antes) va SIEMPRE arriba de todo, para que salte a
-// la vista y alguien lo reordene a mano cuanto antes — ver persistNewOrder().
-function buildStops(dia) {
-  let confirmed = CLIENTES.filter(c => {
-    if (c.estado !== 'activo' || c.ruta !== dia) return false;
-    const conf = getConf(c.id);
-    return conf && (conf.estado === 'confirmado' || conf.estado === 'cambio');
-  });
-  const ordenKey = 'orden_' + dia;
-  confirmed = [...confirmed].sort((a, b) => {
-    const oa = a[ordenKey], ob = b[ordenKey];
+// la vista y alguien lo reordene a mano cuanto antes.
+//
+// Arrastrar en la lista de "Pendientes" YA NO escribe acá directo (ver applyLocalOrder) —
+// sólo mueve algo DE HOY, en memoria (LOCAL_ORDER_OVERRIDE), sin tocar orden_<dia> de
+// verdad: reordenar según quién confirmó hoy no tiene por qué correr a todas las semanas
+// que vienen, que confirman un subconjunto distinto cada vez. Sólo "Confirmar orden" (ver
+// confirmReorderMode) escribe de verdad en la base. effectiveOrden() combina los dos: el
+// override de hoy si hay uno, si no el valor real de la base.
+let LOCAL_ORDER_OVERRIDE = {}; // { [dia]: { [clienteId]: number } }
+function effectiveOrden(c, dia) {
+  const dayOverride = LOCAL_ORDER_OVERRIDE[dia];
+  if (dayOverride && Object.prototype.hasOwnProperty.call(dayOverride, c.id)) return dayOverride[c.id];
+  return c['orden_' + dia];
+}
+function sortByEffectiveOrden(clientes, dia) {
+  return [...clientes].sort((a, b) => {
+    const oa = effectiveOrden(a, dia), ob = effectiveOrden(b, dia);
     if (oa == null && ob == null) return 0;
     if (oa == null) return -1;
     if (ob == null) return 1;
     return oa - ob;
   });
-  return confirmed.map(c => {
+}
+function clienteToStop(c) {
+  const conf = getConf(c.id);
+  const pedido = PEDIDOS.find(p => p.id === c.id);
+  const parts = productBreakdown(c, conf);
+  return { cliente: c, conf, pedido, parts, entregado: pedido ? !!pedido.entregado : false };
+}
+function buildStops(dia) {
+  const confirmed = CLIENTES.filter(c => {
+    if (c.estado !== 'activo' || c.ruta !== dia) return false;
     const conf = getConf(c.id);
-    const pedido = PEDIDOS.find(p => p.id === c.id);
-    const parts = productBreakdown(c, conf);
-    return { cliente: c, conf, pedido, parts, entregado: pedido ? !!pedido.entregado : false };
+    return conf && (conf.estado === 'confirmado' || conf.estado === 'cambio');
   });
+  return sortByEffectiveOrden(confirmed, dia).map(clienteToStop);
+}
+// Todos los clientes ACTIVOS de esa ruta, hayan confirmado esta semana o no — sólo para el
+// "modo de reordenar" (ver toggleReorderMode/confirmReorderMode): ahí se fija el orden
+// GLOBAL de la ruta, que tiene que poder ubicar a cualquiera que algún día pueda aparecer
+// ahí, no sólo a quien confirmó esta semana en particular. El arrastre normal (fuera de
+// ese modo) sigue usando buildStops(), sólo los confirmados.
+function buildAllClientsForDay(dia) {
+  const clientes = CLIENTES.filter(c => c.estado === 'activo' && c.ruta === dia);
+  return sortByEffectiveOrden(clientes, dia).map(clienteToStop);
 }
 
 // "Entrega rápida" (⚡): José logs these as ALREADY delivered, inventory already
@@ -4321,22 +4349,19 @@ async function saveClientNote() {
   }
 }
 
-// Mueve al cliente de la ruta del día a "Pickup" (mismo campo clientes.ruta que separa
-// lunes/martes/miércoles/pickup) — la entrega deja de aparecer en la ruta de hoy.
-async function postponeDelivery() {
+// Ya NO manda el cliente a la ruta de "Pickup" (antes: clientes.ruta = 'pickup', afuera
+// de la ruta del día) — se queda en el mismo día, pero pasa al final de los pendientes de
+// HOY, sólo en memoria (ver applyLocalOrder): no toca orden_<dia> de verdad, así que no
+// le cambia el lugar en la ruta de las semanas que vienen, sólo "hoy no, después de
+// todos los demás".
+function postponeDelivery() {
   const stop = STOPS_BY_ID[noteOverlayClienteId]; if (!stop) return;
-  const c = stop.cliente;
-  try {
-    await sbUpsert('clientes', { ...c, ruta: 'pickup' });
-    c.ruta = 'pickup';
-    closeNoteOverlay();
-    toast('📦 Entrega movida a Pickup');
-    render();
-    if (document.getElementById('route-overlay').classList.contains('show')) renderRouteOverlay();
-  } catch (e) {
-    console.error(e);
-    toast('⚠️ No se pudo postponer la entrega');
-  }
+  const dia = stop.cliente.ruta;
+  const pendingIds = buildStops(dia).filter(s => !s.entregado).map(s => s.cliente.id);
+  const reordered = pendingIds.filter(id => id !== stop.cliente.id).concat([stop.cliente.id]);
+  closeNoteOverlay();
+  toast('⏭️ Entrega movida al final de la ruta de hoy');
+  applyLocalOrder(reordered, stop.cliente.id);
 }
 
 // "Modificar entrega" — a diferencia de una entrega flash (alguien fuera de la ruta
@@ -4657,23 +4682,19 @@ function initRouteSwipeOpen() {
   let activePointerId = null, startX = null, startY = null, dy = 0, locked = null;
 
   area.addEventListener('pointerdown', e => {
-    // Cualquier <button>, o .next-row/.next-up-tile (su propio tap selecciona a ese
-    // cliente — ver initNextRowGestures()/initNextUpTileGestures()): esta captura se hace
-    // en el pointerdown, ANTES de saber si el gesto va a terminar siendo un arrastre de
-    // verdad — setPointerCapture() redirige el mouseup/click posterior al elemento que
-    // capturó (acá, #page-main) sin importar dónde quedó realmente el dedo, así que un
-    // simple tap sobre cualquiera de estos perdía su click entero, silenciosamente (el
-    // browser lo entrega al fondo en vez de al elemento tocado). #msg-btn en particular
-    // además tiene su propio arrastre horizontal (ver initMsgBtnEtaSwipe) — capturarlo acá
-    // también se lo robaría a mitad de gesto.
-    if (e.target.closest('button, .next-row, .next-up-tile')) return;
+    // Sólo se deja pasar de largo un <button> (acción propia — msg-btn además tiene su
+    // propio arrastre horizontal, ver initMsgBtnEtaSwipe). .next-row/.next-up-tile YA NO
+    // se excluyen (antes sí) — gran parte del área blanca bajo la naranja son esas filas
+    // (los "próximos"), así que un swipe hacia arriba que empezaba justo ahí no abría
+    // nada. Lo que evita pisarles el tap corto no es excluirlas acá, sino NO capturar el
+    // puntero todavía — recién se hace más abajo, una vez que el gesto se confirma
+    // vertical de verdad (mismo truco que initRouteSwipeClose/initMsgBtnEtaSwipe): un tap
+    // sin ese movimiento nunca pasa por ahí, así que les sigue llegando entero a su propio
+    // click.
+    if (e.target.closest('button')) return;
     if (activePointerId !== null) return; // segundo dedo — ignorar
     activePointerId = e.pointerId;
     startX = e.clientX; startY = e.clientY; dy = 0; locked = null;
-    // #route-overlay pasa a pointer-events:auto apenas se decide el gesto (ver abajo) —
-    // sin esta captura, el resto del arrastre (mousemove/mouseup reales, no despachados a
-    // mano) lo agarraría la propia hoja en vez de #page-main, por quedar encima de ella.
-    area.setPointerCapture(e.pointerId);
   });
   area.addEventListener('pointermove', e => {
     if (e.pointerId !== activePointerId || locked === false) return;
@@ -4689,6 +4710,10 @@ function initRouteSwipeOpen() {
           routeSelectedKey = null;
           renderRouteOverlay();
           overlay.classList.add('no-anim', 'show');
+          // #route-overlay pasa a pointer-events:auto apenas se decide el gesto — sin
+          // esta captura, el resto del arrastre (mousemove/mouseup reales) lo agarraría
+          // la propia hoja en vez de #page-main, por quedar encima de ella.
+          area.setPointerCapture(e.pointerId);
         }
       }
     }
@@ -4769,7 +4794,7 @@ function initRouteSwipeClose() {
 function setRouteFilter(f) { routeFilter = f; routeSelectedKey = null; renderRouteOverlay(); }
 
 function renderRouteOverlay() {
-  if (routeDragActive) return; // hay un drag en curso — se repinta solo al soltar (persistNewOrder)
+  if (routeDragActive) return; // hay un drag en curso — se repinta solo al soltar (applyLocalOrder)
   initRouteHeaderIcons();
   document.getElementById('route-pills').innerHTML = ['lunes', 'martes', 'miercoles', 'pickup'].map(d =>
     `<button class="day-chip ${d === selectedDay ? 'active' : ''}" onclick="changeDay('${d}')">${DAY_LABEL[d]}</button>`
@@ -4782,8 +4807,17 @@ function renderRouteOverlay() {
   // si no, al entregarle al #1 la lista de pendientes "reiniciaba" y volvía a empezar en 1.
   let html;
   if (routeFilter === 'pendientes') {
-    html = stops.filter(s => !s.entregado)
-      .map(s => paradaRow(s, stops.findIndex(x => x.cliente.id === s.cliente.id), true)).join('');
+    if (reorderModeActive) {
+      // En este modo se fija el orden GLOBAL de la ruta (ver confirmReorderMode) — tiene
+      // que poder ubicar a CUALQUIERA que algún día pueda aparecer ahí, no sólo a quien
+      // confirmó esta semana en particular (eso es buildStops(), lo que sigue mostrando
+      // el arrastre normal fuera de este modo).
+      const all = buildAllClientsForDay(selectedDay);
+      html = all.map((s, i) => paradaRow(s, i, true)).join('');
+    } else {
+      html = stops.filter(s => !s.entregado)
+        .map(s => paradaRow(s, stops.findIndex(x => x.cliente.id === s.cliente.id), true)).join('');
+    }
   } else {
     // "Entregados" mezcla paradas normales y entregas flash en una sola lista, ordenada
     // por orden real de entrega (más reciente primero) — una entrega flash recién
@@ -4862,11 +4896,20 @@ function confirmSelectedRouteStop() {
   routeSelectedKey = null;
   setEntregado(stop, true);
 }
-// Iconos estáticos del header del overlay de ruta (no cambian con cada render, pero se
-// completan acá para mantener su markup en el HTML estático junto al resto del overlay).
+// Iconos del header del overlay de ruta. El de cerrar es estático (no cambia con cada
+// render, sólo se completa una vez). El de reordenar SÍ cambia con reorderModeActive (ver
+// toggleReorderMode) — doble flecha para prender el modo, check naranja (mismo ícono que
+// "entrega confirmada" en el mensaje) para guardar — así que se repinta en cada render,
+// no sólo si está vacío.
 function initRouteHeaderIcons() {
   const closeBtn = document.getElementById('route-close-btn');
   if (closeBtn && !closeBtn.innerHTML) closeBtn.innerHTML = iconCancel(40);
+  const reorderBtn = document.getElementById('route-reorder-btn');
+  if (reorderBtn) {
+    reorderBtn.innerHTML = reorderModeActive ? iconCheckDone(40) : iconSwapOrder(40);
+    reorderBtn.title = reorderModeActive ? 'Confirmar orden' : 'Reordenar';
+    reorderBtn.onclick = reorderModeActive ? confirmReorderMode : toggleReorderMode;
+  }
 }
 // Cliente normal ('c:') con teléfono: mismo overlay de plantillas (reloj=ETA,
 // check=entregado) que el botón de mensaje de la pantalla principal — nunca el chat de
@@ -5032,7 +5075,7 @@ function initRouteDragDrop() {
         settledRow.classList.remove('parada-dragging');
         settledRow.style.transition = '';
         settledRow.style.position = '';
-        persistNewOrder(newOrder, draggedId);
+        applyLocalOrder(newOrder, draggedId);
       }, 180);
     };
     handle.addEventListener('pointerup', endDrag);
@@ -5042,77 +5085,118 @@ function initRouteDragDrop() {
 
 // Espaciado entre valores de orden_<dia> consecutivos al asignar uno nuevo "desde cero"
 // (extremo de la lista, o día sin ningún valor todavía) — bien ancho a propósito, para
-// que, intercalando de a uno (ver persistNewOrder), pasen muchísimos arrastres antes de
+// que, intercalando de a uno (ver applyLocalOrder), pasen muchísimos arrastres antes de
 // quedarse sin ningún entero libre entre dos vecinos.
 const ORDEN_GAP = 1000;
 
-// Re-ubica SÓLO al cliente arrastrado (draggedId) — a nadie más — intercalando su
-// orden_<dia> nuevo ENTRE el de sus dos vecinos nuevos en newPendingOrder (el resto de
-// los pendientes, aunque hayan "corrido" un lugar en la lista visual, no cambiaron de
-// posición relativa entre ellos, así que no hace falta tocarles el valor).
+// Re-ubica SÓLO al cliente arrastrado (draggedId) — a nadie más — intercalando su orden
+// nuevo ENTRE el de sus dos vecinos nuevos en newPendingOrder (el resto de los pendientes,
+// aunque hayan "corrido" un lugar en la lista visual, no cambiaron de posición relativa
+// entre ellos, así que no hace falta tocarles el valor). Nunca escribe orden_<dia> de
+// verdad — sólo LOCAL_ORDER_OVERRIDE (ver buildStops/effectiveOrden), en memoria, nada
+// más para HOY: reordenar según quién confirmó hoy no tiene por qué correr a todas las
+// semanas que vienen, que confirman un subconjunto distinto cada vez. Sólo "Confirmar
+// orden" (ver confirmReorderMode) lo escribe de verdad en la base.
 //
-// Antes, CUALQUIER arrastre renumeraba 1..N a TODOS los pendientes confirmados ESA
-// semana — pero orden_<dia> es la posición PERMANENTE del cliente en la ruta (persiste
-// entre semanas, ver buildStops()), no algo ligado a qué semana confirmó, y cada semana
-// confirma un subconjunto distinto. Esa renumeración completa terminaba pisando el
-// mismo número en clientes totalmente distintos de una semana a la otra, cada vez que
-// alguien arrastraba algo — con el tiempo, decenas de clientes sin ninguna relación
-// quedaron con el mismo orden_<dia> (lo mostró un relevamiento real de los datos).
-// Tocar sólo al que se arrastró evita que vuelva a pasar.
+// Antes (cuando esto sí escribía la base en cada arrastre) CUALQUIER arrastre renumeraba
+// 1..N a TODOS los pendientes confirmados ESA semana — pero orden_<dia> es la posición
+// PERMANENTE del cliente en la ruta (persiste entre semanas, ver buildStops()), no algo
+// ligado a qué semana confirmó. Esa renumeración completa terminaba pisando el mismo
+// número en clientes totalmente distintos de una semana a la otra, cada vez que alguien
+// arrastraba algo — con el tiempo, decenas de clientes sin ninguna relación quedaron con
+// el mismo orden_<dia> (lo mostró un relevamiento real de los datos). Tocar sólo al que
+// se arrastró, y sólo en memoria, evita que vuelva a pasar.
 //
-// A los que todavía no tienen orden_<dia> (null, flotan siempre arriba de todo — ver
+// A los que todavía no tienen un orden real (null, flotan siempre arriba de todo — ver
 // buildStops()) no les sirve de límite real para intercalar: un vecino null se salta,
 // buscando más allá, el próximo con un valor numérico de verdad.
-function persistNewOrder(newPendingOrder, draggedId) {
-  const ordenKey = 'orden_' + selectedDay;
+function applyLocalOrder(newPendingOrder, draggedId) {
+  const dia = selectedDay;
   const idx = newPendingOrder.indexOf(draggedId);
   const dragged = CLIENTES.find(c => c.id === draggedId);
   if (!dragged || idx === -1) return;
+  if (!LOCAL_ORDER_OVERRIDE[dia]) LOCAL_ORDER_OVERRIDE[dia] = {};
+  const override = LOCAL_ORDER_OVERRIDE[dia];
 
-  const ordenOf = id => { const c = CLIENTES.find(x => x.id === id); return c ? c[ordenKey] : null; };
+  const ordenOf = id => { const c = CLIENTES.find(x => x.id === id); return c ? effectiveOrden(c, dia) : null; };
   let prevVal = null;
   for (let i = idx - 1; i >= 0; i--) { const v = ordenOf(newPendingOrder[i]); if (v != null) { prevVal = v; break; } }
   let nextVal = null;
   for (let i = idx + 1; i < newPendingOrder.length; i++) { const v = ordenOf(newPendingOrder[i]); if (v != null) { nextVal = v; break; } }
 
-  let changed;
   if (prevVal == null && nextVal == null) {
     // Nadie alrededor tiene todavía un orden real (día recién empezando a indexarse) —
-    // el máximo orden_<dia> ya usado ESE día (0 si no hay ninguno) + ORDEN_GAP, para
-    // arrancar lejos de cualquier otro valor existente.
-    const maxExisting = CLIENTES.reduce((m, c) => (c.ruta === selectedDay && c[ordenKey] != null) ? Math.max(m, c[ordenKey]) : m, 0);
-    dragged[ordenKey] = maxExisting + ORDEN_GAP;
-    changed = [dragged];
+    // el máximo orden ya usado ESE día (0 si no hay ninguno) + ORDEN_GAP, para arrancar
+    // lejos de cualquier otro valor existente.
+    const maxExisting = CLIENTES.reduce((m, c) => (c.ruta === dia && effectiveOrden(c, dia) != null) ? Math.max(m, effectiveOrden(c, dia)) : m, 0);
+    override[draggedId] = maxExisting + ORDEN_GAP;
   } else if (prevVal == null) {
-    dragged[ordenKey] = nextVal - ORDEN_GAP;
-    changed = [dragged];
+    override[draggedId] = nextVal - ORDEN_GAP;
   } else if (nextVal == null) {
-    dragged[ordenKey] = prevVal + ORDEN_GAP;
-    changed = [dragged];
+    override[draggedId] = prevVal + ORDEN_GAP;
   } else if (nextVal - prevVal >= 2) {
-    dragged[ordenKey] = Math.round((prevVal + nextVal) / 2);
-    changed = [dragged];
+    override[draggedId] = Math.round((prevVal + nextVal) / 2);
   } else {
     // Vecinos pegados (p.ej. 10 y 11) — ni un entero libre en el medio. Único caso en el
-    // que hace falta renumerar más de uno — pero sólo a los pendientes VISIBLES esta
-    // semana (nunca a quien no esté confirmado ahora), y con espaciado ancho (de a
-    // ORDEN_GAP) para que la próxima vez vuelva a haber lugar de sobra.
-    changed = newPendingOrder.map((id, i) => {
-      const c = CLIENTES.find(x => x.id === id);
-      if (c) c[ordenKey] = (i + 1) * ORDEN_GAP;
-      return c;
-    }).filter(Boolean);
+    // que hace falta renumerar más de uno — pero sólo a los pendientes VISIBLES hoy, y
+    // con espaciado ancho (de a ORDEN_GAP) para que la próxima vez vuelva a haber lugar
+    // de sobra.
+    newPendingOrder.forEach((id, i) => { override[id] = (i + 1) * ORDEN_GAP; });
   }
-
-  // Manda la FILA COMPLETA de cada cliente (no sólo {id, orden_<dia>}) — Supabase/PostgREST
-  // no reconoce un upsert de columnas parciales como "actualizar la fila que ya existe"
-  // (en vez de eso intenta INSERTAR una fila nueva, que sale con error porque le faltan
-  // columnas NOT NULL como nombre) — así quedó descubierto corriendo a mano la carga
-  // inicial (ver genesisIndexOrden). Sin esto, el arrastre se veía bien en el momento
-  // pero el error quedaba silencioso (sólo console.error) y el próximo poll de 25s
-  // volvía a traer el orden viejo de Supabase, pisando el cambio que nunca se guardó.
-  sbUpsert('clientes', changed.map(c => ({ ...c }))).catch(e => console.error(e));
   render();
+  renderRouteOverlay();
+}
+
+// "Confirmar orden" (ver toggleReorderMode) — recién acá se escribe de verdad orden_<dia>
+// en la base: toma el orden YA mostrado (base + lo que se haya tocado en
+// LOCAL_ORDER_OVERRIDE) y lo renumera 1*ORDEN_GAP..N*ORDEN_GAP, de una sola vez. Usa
+// buildAllClientsForDay() (TODOS los activos de esa ruta, confirmados esta semana o no) —
+// no buildStops() — porque este modo muestra y deja reordenar esa misma lista completa
+// (ver renderRouteOverlay), no sólo a quien confirmó hoy. Después de guardar, borra el
+// override del día — ya no hace falta, orden_<dia> ahora coincide con lo que se venía
+// mostrando.
+//
+// El poll de 25s está frenado todo el rato que este modo está prendido (ver
+// toggleReorderMode) — así que cualquier cambio que haya hecho mientras tanto OTRA fuente
+// que escriba las mismas columnas (p.ej. el CRM de José, si quedaron sincronizados en la
+// misma base) quedó sin traer. Por eso, antes de tocar nada, loadAll() una vez más: trae
+// lo último de la base (manteniendo reorderModeActive=true todavía, para que el ícono no
+// parpadee a su estado normal a mitad del refresco) y recién sobre ESO se arma cómo queda
+// el orden final — así la única ventana real de pisar un cambio ajeno es la que pasa entre
+// este refresco y el upsert de acá abajo, no todo lo que duró el modo prendido.
+async function confirmReorderMode() {
+  const dia = selectedDay;
+  const ordenKey = 'orden_' + dia;
+  await loadAll();
+  const all = buildAllClientsForDay(dia);
+  const changed = all.map((s, i) => { s.cliente[ordenKey] = (i + 1) * ORDEN_GAP; return s.cliente; });
+  reorderModeActive = false;
+  try {
+    // Misma razón que siempre (ver comentario viejo acá abajo en genesisIndexOrden): manda
+    // la fila completa de cada cliente, nunca sólo {id, orden_<dia>} — un upsert parcial
+    // hace que PostgREST intente un INSERT en vez de un UPDATE, y falla por columnas NOT
+    // NULL como nombre.
+    await sbUpsert('clientes', changed.map(c => ({ ...c })));
+    delete LOCAL_ORDER_OVERRIDE[dia];
+    toast('✅ Orden guardado');
+  } catch (e) {
+    console.error(e);
+    toast('⚠️ No se pudo guardar el orden — el cambio de hoy se mantiene, pero no quedó fijo para adelante');
+  }
+  render();
+  renderRouteOverlay();
+}
+
+// Prende/apaga el "modo de reordenar" (ícono a la izquierda de cerrar, ver
+// initRouteHeaderIcons) — mientras está prendido, el poll de 25s (ver el setInterval al
+// final del archivo) se frena entero, para no repintar la lista de abajo del dedo a mitad
+// de un reordenamiento. Apagarlo NO descarta nada: el arrastre de "Pendientes" ya es
+// local-only siempre (ver applyLocalOrder) esté prendido o no este modo — lo único que
+// agrega el modo es la posibilidad de "Confirmar orden" (ver confirmReorderMode) para
+// mandar lo de hoy a la base de verdad.
+let reorderModeActive = false;
+function toggleReorderMode() {
+  reorderModeActive = !reorderModeActive;
   renderRouteOverlay();
 }
 
@@ -5122,7 +5206,7 @@ function persistNewOrder(newPendingOrder, draggedId) {
 // de leerlo (el índice nuevo vive en clientes.orden_<dia>, y acá es justamente donde se
 // carga por primera vez). Los clientes que no aparecen confirmados hoy quedan sin índice
 // todavía (null) — la próxima vez que confirmen, entran arriba de todo, como cualquier
-// cliente nunca antes ordenado (ver buildStops/persistNewOrder más arriba).
+// cliente nunca antes ordenado (ver buildStops/applyLocalOrder más arriba).
 async function genesisIndexOrden() {
   const kv = await sbGet('kv_store', 'key=eq.ruta_orders&select=value');
   let rutaOrders = {};
@@ -5145,7 +5229,7 @@ async function genesisIndexOrden() {
     }
     if (!confirmed.length) continue;
     // Fila completa por cliente (no sólo {id, orden_<dia>}) — ver el comentario de
-    // persistNewOrder más arriba sobre por qué un upsert de columnas parciales falla. Un
+    // confirmReorderMode más arriba sobre por qué un upsert de columnas parciales falla. Un
     // sbUpsert por día (no uno combinado para los 4): PostgREST exige que todas las filas
     // de una misma llamada tengan las MISMAS columnas, y acá cada día escribe una
     // columna orden_<dia> distinta.
@@ -5213,7 +5297,10 @@ initRouteSwipeOpen();
 initRouteSwipeClose();
 initCubeRotate();
 loadAll();
-setInterval(loadAll, 25000); // mismo espíritu que el auto-sync de 30s del CRM original
+// mismo espíritu que el auto-sync de 30s del CRM original — salvo en "modo de reordenar"
+// (ver toggleReorderMode), donde se frena entero para no repintar la lista de abajo del
+// dedo a mitad de un reordenamiento.
+setInterval(() => { if (!reorderModeActive) loadAll(); }, 25000);
 </script>
 </body>
 </html>
