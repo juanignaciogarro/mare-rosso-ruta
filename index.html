@@ -379,9 +379,12 @@
     position: relative; overflow: hidden; flex: 1; min-width: 0; touch-action: pan-y;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
+  /* touch-action:none propio (no sólo heredar pan-y de .waze-reveal-wrap) — este
+     elemento no scrollea ni se arrastra, nada más tap/hold (ver initWazeRevealSwipe), así
+     que no hace falta reservarle NINGÚN gesto nativo, ni de casualidad. */
   .waze-reveal-bubble {
     position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-    width: 0; height: 0; border-radius: 32%; background: var(--orange);
+    width: 0; height: 0; border-radius: 32%; background: var(--orange); touch-action: none;
     display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;
   }
   .waze-reveal-bubble svg { flex-shrink: 0; }
@@ -548,7 +551,7 @@
      122px del huevo (122-90=32, mitad y mitad: 16px de cada lado). */
   .egg-cash-bubble {
     position: absolute; right: 16px; top: 50%; width: 90px; height: 90px; margin-top: -45px;
-    border-radius: 50%; background: #3FA34D; transform: scale(0);
+    border-radius: 50%; background: #3FA34D; transform: scale(0); touch-action: none;
     display: flex; align-items: center; justify-content: center; pointer-events: none;
   }
   /* Igual que .cube-sheet-handle/.drag-target: el arrastre horizontal propio (ver
@@ -4089,10 +4092,28 @@ function initWazeRevealSwipe() {
   // hubiera nada que suprimir: un hold terminaba abriendo Waze Y fijando el GPS, los dos.
   // stopPropagation en el pointerdown separa esto del todo del arrastre de .waze-reveal-wrap
   // de más arriba — no hace falta que compita por el mismo puntero.
+  //
+  // A pesar de lo de arriba, un hold seguía abriendo Waze Y fijando el GPS en iOS. No es
+  // el mismo bug (ese combo ya no existe) — es WebKit: después de procesar el pointerup acá
+  // mismo, puede sintetizar un "click" FANTASMA con cierto retraso (el mecanismo viejo para
+  // distinguir un tap de doble-tap-para-zoom), que ya no cae sobre ESTE elemento sino sobre
+  // lo que haya quedado en esa misma posición de pantalla — la dirección, que para ese
+  // momento ya volvió a tapar la burbuja (ver setReveal(0) arriba) — y ESE click dispara
+  // addrLink, abriendo Waze de nuevo. preventDefault no alcanzó solo; bubbleHandledUntil
+  // guarda una ventana corta después de procesar el pointerup acá, y el listener de click
+  // de más abajo (en wrap, no sólo en content) traga cualquier click que caiga en esa
+  // ventana, sea cual sea el elemento sobre el que termine cayendo.
   let bubbleDownAt = 0;
-  bubble.addEventListener('pointerdown', e => { bubbleDownAt = e.timeStamp; e.stopPropagation(); });
+  let bubbleHandledUntil = 0;
+  bubble.addEventListener('pointerdown', e => {
+    bubbleDownAt = e.timeStamp;
+    e.stopPropagation();
+    e.preventDefault();
+  });
   bubble.addEventListener('pointerup', e => {
     e.stopPropagation();
+    e.preventDefault();
+    bubbleHandledUntil = e.timeStamp + 500;
     if (wazeRevealOpenFor !== clienteId) return; // todavía no terminó de revelarse
     wazeRevealOpenFor = null;
     setReveal(0);
@@ -4103,6 +4124,10 @@ function initWazeRevealSwipe() {
       if (stop) openWaze(stop.cliente);
     }
   });
+  bubble.addEventListener('pointercancel', e => { e.stopPropagation(); });
+  wrap.addEventListener('click', e => {
+    if (e.timeStamp <= bubbleHandledUntil) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 }
 
 // Cliente vigente en el botón de mensaje de la pantalla principal — lo guarda
@@ -4211,14 +4236,28 @@ function initEggCashReveal(clienteId) {
   wrap.addEventListener('pointerup', endDrag);
   wrap.addEventListener('pointercancel', endDrag);
 
-  bubble.onclick = e => {
+  // pointerdown/pointerup en vez de un click nativo (ver el mismo cambio, y por qué, en
+  // initWazeRevealSwipe) — WebKit puede sintetizar un click retrasado después de procesar
+  // el real acá mismo, y para cuando llega el huevo ya volvió a tapar este mismo lugar
+  // (ver setReveal(0) arriba): ese click fantasma terminaría cayendo sobre #egg-btn y
+  // confirmando la entrega sin querer. bubbleHandledUntil + el listener de click en wrap
+  // trага cualquier click que llegue en esa ventana corta, caiga sobre lo que caiga.
+  let bubbleHandledUntil = 0;
+  bubble.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); });
+  bubble.addEventListener('pointerup', e => {
     e.stopPropagation();
+    e.preventDefault();
+    bubbleHandledUntil = e.timeStamp + 500;
     if (eggRevealOpenFor !== clienteId) return;
     eggRevealOpenFor = null;
     animateEggSettle();
     setReveal(0);
     markPaidCash(clienteId);
-  };
+  });
+  bubble.addEventListener('pointercancel', e => { e.stopPropagation(); });
+  wrap.addEventListener('click', e => {
+    if (e.timeStamp <= bubbleHandledUntil) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 }
 
 // "Cobrar" del CRM original — misma tabla (pedidos.pago/nota_cobro) que José ya usa del
